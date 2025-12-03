@@ -113,8 +113,9 @@ def save_geojson(gdf: gpd.GeoDataFrame, output_path: Path):
 
 def main():
     script_dir = Path(__file__).parent
-    cache_dir = script_dir / "cache" / "bengaluru_amenities"
-    output_path = script_dir.parent / "data" / "raw" / "pois.geojson"
+    project_dir = script_dir.parent  # Go up from pipeline/ to project root
+    cache_dir = project_dir / "scripts" / "cache" / "bengaluru_amenities"
+    output_path = project_dir / "data" / "raw" / "pois.geojson"
     
     print("🔄 Converting Bengaluru amenities to GeoJSON...")
     print(f"📁 Source: {cache_dir}")

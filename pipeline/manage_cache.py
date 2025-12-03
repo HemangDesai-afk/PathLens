@@ -174,7 +174,7 @@ def main():
     args = parser.parse_args()
     
     script_dir = Path(__file__).parent
-    project_dir = script_dir.parent
+    project_dir = script_dir.parent  # Go up from pipeline/ to project root
     
     if args.action == "status":
         show_cache_status(project_dir)

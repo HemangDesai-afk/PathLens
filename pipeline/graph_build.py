@@ -80,26 +80,20 @@ def graph_already_simplified(G: nx.MultiDiGraph) -> bool:
 def add_edge_lengths_compat(G: nx.MultiDiGraph) -> nx.MultiDiGraph:
     """Add edge lengths using whichever OSMnx API is available, falling back to manual computation."""
     # Prefer OSMnx helpers when present to stay consistent with upstream behavior
-    try:
-        from osmnx import distance
-
-        if hasattr(distance, "add_edge_lengths"):
-            return distance.add_edge_lengths(G)
-    except ImportError:
-        pass
-    except AttributeError:
-        pass
-
     if hasattr(ox, "distance") and hasattr(ox.distance, "add_edge_lengths"):
+        print("Using ox.distance.add_edge_lengths() for edge length calculation")
         return ox.distance.add_edge_lengths(G)
-
+    
     if hasattr(ox, "add_edge_lengths"):
         try:
+            print("Using ox.add_edge_lengths() for edge length calculation")
             return ox.add_edge_lengths(G)
         except AttributeError:
             pass
 
     # Manual fallback: compute length from geometry or straight-line distance
+    # NOTE: This assumes G is in a PROJECTED CRS (meters), not geographic (degrees)
+    print("⚠️  Using manual fallback for edge lengths - ensure graph is projected!")
     for u, v, k, data in G.edges(keys=True, data=True):
         if data.get("length"):
             continue
@@ -127,8 +121,11 @@ def simplify_and_annotate(G):
         Gs = G_proj
     else:
         Gs = ox.simplify_graph(G_proj)
-    # add edge lengths (meters)
-    Gs = add_edge_lengths_compat(Gs)
+    
+    # The raw graph already has correct edge lengths in meters - no need to recalculate
+    # (ox.distance.add_edge_lengths has a bug where it uses lat/lon for edges without geometry)
+    print("Skipping add_edge_lengths - using existing lengths from raw graph")
+    
     # add bearing, maybe travel_time at walking speed (4.8 km/h)
     walk_speed_mps = 4.8 * 1000 / 3600.0
     for u, v, k, data in Gs.edges(keys=True, data=True):
@@ -139,9 +136,16 @@ def simplify_and_annotate(G):
 
 def nodes_edges_to_gdfs(Gs, crs_epsg=4326):
     nodes, edges = ox.graph_to_gdfs(Gs, nodes=True, edges=True)
+    # Preserve length in meters before reprojecting geometry
+    if 'length' in edges.columns:
+        edges['length_m'] = edges['length']
     # reproject back to EPSG:4326 for storage/visualization
     nodes = nodes.to_crs(epsg=crs_epsg)
     edges = edges.to_crs(epsg=crs_epsg)
+    # Restore metric lengths (geometry is now in degrees, but length should stay in meters)
+    if 'length_m' in edges.columns:
+        edges['length'] = edges['length_m']
+        edges = edges.drop(columns=['length_m'])
     # Normalize list columns for parquet compatibility
     nodes = normalize_list_columns(nodes)
     edges = normalize_list_columns(edges)

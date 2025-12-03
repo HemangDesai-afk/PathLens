@@ -5,6 +5,8 @@ and aggregate to H3 hex grid for equity metrics and visualization.
 """
 import argparse
 import json
+import hashlib
+import pickle
 from collections import defaultdict
 from pathlib import Path
 from typing import Dict, List
@@ -20,6 +22,29 @@ from tqdm import tqdm
 
 
 ox.settings.use_cache = True
+
+
+def get_cache_key(*args) -> str:
+    """Generate cache key from arguments."""
+    content = str(args).encode('utf-8')
+    return hashlib.md5(content).hexdigest()
+
+
+def load_from_cache(cache_path: Path) -> object:
+    """Load cached data if exists."""
+    if cache_path.exists():
+        print(f"📦 Loading from cache: {cache_path.name}")
+        with open(cache_path, 'rb') as f:
+            return pickle.load(f)
+    return None
+
+
+def save_to_cache(data: object, cache_path: Path):
+    """Save data to cache."""
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(cache_path, 'wb') as f:
+        pickle.dump(data, f)
+    print(f"💾 Saved to cache: {cache_path.name}")
 
 
 def load_config(config_path: Path | None) -> Dict:
@@ -161,7 +186,7 @@ def nearest_amenity_distances(
 
     # Build per-amenity node sets
     amenity_node_sets: Dict[str, set] = {}
-    if pois_gdf is None or pois_gdf.empty or "amenity" not in pois_gdf.columns:
+    if pois_gdf is None or pois_gdf.empty:
         pois_subset = None
     else:
         pois_subset = pois_gdf
@@ -170,7 +195,17 @@ def nearest_amenity_distances(
         if pois_subset is None:
             amenity_node_sets[t] = set()
             continue
-        sel = pois_subset[pois_subset["amenity"] == t]
+        
+        # Search across amenity, shop, and leisure columns
+        mask = pd.Series(False, index=pois_subset.index)
+        if "amenity" in pois_subset.columns:
+            mask |= (pois_subset["amenity"] == t)
+        if "shop" in pois_subset.columns:
+            mask |= (pois_subset["shop"] == t)
+        if "leisure" in pois_subset.columns:
+            mask |= (pois_subset["leisure"] == t)
+        
+        sel = pois_subset[mask]
         if sel.empty:
             amenity_node_sets[t] = set()
             continue
@@ -322,6 +357,7 @@ def main():
     p.add_argument("--out-dir", default="data/analysis")
     p.add_argument("--h3-res", type=int, default=None)
     p.add_argument("--config", default="../config.yaml")
+    p.add_argument("--force", action="store_true", help="Force recompute all cached steps")
     args = p.parse_args()
 
     config = load_config(Path(args.config))
@@ -334,6 +370,10 @@ def main():
     amenity_cutoff = config.get("amenity_distance_cutoff_m")
     circuity_sample_k = int(config.get("circuity_sample_k", 120))
 
+    # Setup cache directory
+    cache_dir = Path(args.out_dir) / ".cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
     G, nodes, mapping = load_inputs(Path(args.graph_path), Path(args.poi_mapping))
     pois = None
     if args.pois_path:
@@ -342,8 +382,18 @@ def main():
             pois = pois.to_crs(nodes.crs)
         pois = ensure_poi_identifiers(pois)
 
-    nodes = compute_structure_metrics(G, nodes)
-    nodes = compute_centrality_metrics(G, nodes, centrality_cfg)
+    # CACHEABLE: Structure metrics (doesn't depend on weights/parameters)
+    structure_cache_key = get_cache_key("structure", args.graph_path)
+    structure_cache_path = cache_dir / f"structure_{structure_cache_key}.pkl"
+    
+    cached_nodes = load_from_cache(structure_cache_path)
+    if not args.force and cached_nodes is not None:
+        nodes = cached_nodes
+    else:
+        print("🔄 Computing structure metrics...")
+        nodes = compute_structure_metrics(G, nodes)
+        nodes = compute_centrality_metrics(G, nodes, centrality_cfg)
+        save_to_cache(nodes, structure_cache_path)
 
     if not amenity_weights:
         raise ValueError("Amenity weights must be provided in the configuration file.")
@@ -353,7 +403,18 @@ def main():
         print("No POI dataset supplied; amenity distances will be NaN.")
         pois = gpd.GeoDataFrame(columns=["poi_id"], geometry=gpd.GeoSeries([], crs=nodes.crs), crs=nodes.crs)
 
-    distances = nearest_amenity_distances(G, nodes, mapping, pois, amenity_types, distance_cutoff=amenity_cutoff)
+    # CACHEABLE: Distance computations (depends on graph, POIs, amenity types, cutoff)
+    distance_cache_key = get_cache_key("distances", args.graph_path, args.poi_mapping, 
+                                       tuple(sorted(amenity_types)), amenity_cutoff)
+    distance_cache_path = cache_dir / f"distances_{distance_cache_key}.pkl"
+    
+    cached_distances = load_from_cache(distance_cache_path)
+    if not args.force and cached_distances is not None:
+        distances = cached_distances
+    else:
+        print("🔄 Computing amenity distances...")
+        distances = nearest_amenity_distances(G, nodes, mapping, pois, amenity_types, distance_cutoff=amenity_cutoff)
+        save_to_cache(distances, distance_cache_path)
     nodes = nodes.join(distances)
 
     nodes["accessibility_score"] = compute_accessibility_score(distances, amenity_weights)

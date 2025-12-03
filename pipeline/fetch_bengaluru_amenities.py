@@ -305,7 +305,8 @@ def main():
     """Main execution function."""
     # Setup cache directory
     script_dir = Path(__file__).parent
-    cache_dir = script_dir / "cache" / "bengaluru_amenities"
+    project_dir = script_dir.parent  # Go up from pipeline/ to project root
+    cache_dir = project_dir / "scripts" / "cache" / "bengaluru_amenities"
     
     print("🚀 Fetching amenity data for Bengaluru areas...")
     print(f"📁 Cache directory: {cache_dir}")
@@ -322,7 +323,7 @@ def main():
     print("=" * 60)
     
     # Save the areas list for reference
-    areas_file = cache_dir.parent / "bengaluru_areas_list.json"
+    areas_file = project_dir / "scripts" / "cache" / "bengaluru_areas_list.json"
     areas_file.parent.mkdir(parents=True, exist_ok=True)
     with open(areas_file, 'w', encoding='utf-8') as f:
         json.dump(areas, f, indent=2, ensure_ascii=False)
