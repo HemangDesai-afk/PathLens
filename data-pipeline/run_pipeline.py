@@ -163,7 +163,26 @@ def main():
                 "Computing walkability scores"
             )
     
-    # Step 4: Generate visualization
+    # Step 4: Markov Chain Mobility Model
+    if not args.skip_scoring:
+        markov_output = analysis_dir / "markov_hex_demand.csv"
+        if markov_output.exists() and not args.force:
+            print("\n\u2713 Markov model already computed:", markov_output)
+            print("  (Use --force to re-compute)")
+        else:
+            run_command(
+                [
+                    python_exe,
+                    str(pipeline_dir / "markov_mobility.py"),
+                    "--graph-path", str(processed_dir / "graph.graphml"),
+                    "--nodes-scores", str(analysis_dir / "nodes_with_scores.parquet"),
+                    "--config", str(project_dir / "config.yaml"),
+                    "--out-dir", str(analysis_dir),
+                ],
+                "Running Markov Chain Mobility Model",
+            )
+
+    # Step 5: Generate visualization
     map_output = script_dir / "interactive_map.html"
     
     if not args.skip_viz:
@@ -195,6 +214,7 @@ def main():
     print(f"  - H3 aggregates: {analysis_dir / 'h3_agg.csv'}")
     print(f"  - Interactive map: {script_dir / 'interactive_map.html'}")
     print(f"  - Metrics summary: {analysis_dir / 'metrics_summary.json'}")
+    print(f"  - Markov demand: {analysis_dir / 'markov_hex_demand.csv'}")
 
 
 if __name__ == "__main__":

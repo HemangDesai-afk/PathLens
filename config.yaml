@@ -87,3 +87,10 @@ hybrid_milp:
   # Caching
   enable_caching: true
   cache_dir: "cache/milp_refinement"
+
+# Markov Chain Mobility Model
+markov:
+  self_loop_weight: 2.0    # Higher = people more likely to stay in same region
+  damping: 0.05            # Teleportation probability (0-1); ensures ergodicity
+  max_iter: 500            # Power method max iterations
+  convergence_tol: 1.0e-10 # Convergence threshold for stationary distribution

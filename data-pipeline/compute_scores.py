@@ -498,6 +498,49 @@ def main():
         },
     }
 
+    # --- Markov Chain Mobility Model integration ---
+    markov_cfg = config.get("markov", {})
+    if markov_cfg:
+        try:
+            from markov_mobility import (
+                assign_nodes_to_hexagons,
+                build_transition_matrix,
+                compute_stationary_distribution,
+                compute_demand_shift,
+                propagate_to_nodes,
+            )
+
+            print("Running Markov Chain Mobility Model...")
+            node_to_hex = assign_nodes_to_hexagons(nodes, h3_resolution)
+            P_markov, hex_labels = build_transition_matrix(
+                G,
+                node_to_hex,
+                self_loop_weight=float(markov_cfg.get("self_loop_weight", 2.0)),
+                damping=float(markov_cfg.get("damping", 0.05)),
+            )
+            pi, m_iter, m_resid = compute_stationary_distribution(
+                P_markov,
+                max_iter=int(markov_cfg.get("max_iter", 500)),
+                tol=float(markov_cfg.get("convergence_tol", 1e-10)),
+            )
+            hex_demand = compute_demand_shift(
+                pi, hex_labels, nodes, node_to_hex, "accessibility_score"
+            )
+            node_markov = propagate_to_nodes(hex_demand, node_to_hex)
+            for col in node_markov.columns:
+                nodes[col] = node_markov[col]
+
+            summary["markov"] = {
+                "n_hexagons": len(hex_labels),
+                "convergence_iterations": m_iter,
+                "convergence_residual": float(m_resid),
+                "stationary_entropy": float(-np.sum(pi * np.log(pi + 1e-30))),
+                "demand_shift_mean": float(hex_demand["demand_shift_score"].mean()),
+            }
+            print(f"   Markov model converged in {m_iter} iterations over {len(hex_labels)} hexagons")
+        except Exception as e:
+            print(f"   Markov model skipped: {e}")
+
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     prefix = args.output_prefix.strip()

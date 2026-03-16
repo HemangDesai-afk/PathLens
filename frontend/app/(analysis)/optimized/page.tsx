@@ -13,6 +13,7 @@ import { generateDemoNodes } from '@/lib/demo-data';
 import { MetricsCard } from '@/components/MetricsCard';
 import { NodeDistribution } from '@/components/NodeDistribution';
 import { CriticalNodes } from '@/components/CriticalNodes';
+import { MarkovInsights } from '@/components/MarkovInsights';
 import { ArrowLeft, RefreshCw, Check, Plus, School, Hospital, Bus, Trees, Map as MapIcon } from 'lucide-react';
 import { motion } from 'framer-motion';
 
@@ -280,6 +281,9 @@ export default function OptimizedPage() {
           {/* Network & Accessibility Metrics - Main scrollable section */}
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
             {!demoMode && <MetricsCard type="optimized" />}
+
+            {/* Markov Mobility Model */}
+            {!demoMode && <MarkovInsights type="optimized" />}
             
             {/* Distribution & Critical Nodes */}
             {!demoMode && (

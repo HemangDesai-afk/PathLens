@@ -109,4 +109,9 @@ export const pathLensAPI = {
     const response = await api.get('/api/optimization/comparison');
     return response.data;
   },
+
+  getMarkovDemand: async (type: 'baseline' | 'optimized' = 'baseline') => {
+    const response = await api.get(`/api/markov-demand?type=${type}`);
+    return response.data;
+  },
 };

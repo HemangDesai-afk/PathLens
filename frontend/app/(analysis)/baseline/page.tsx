@@ -14,6 +14,7 @@ import { motion } from 'framer-motion';
 import { MetricsCard } from '@/components/MetricsCard';
 import { NodeDistribution } from '@/components/NodeDistribution';
 import { CriticalNodes } from '@/components/CriticalNodes';
+import { MarkovInsights } from '@/components/MarkovInsights';
 
 export default function BaselinePage() {
   const router = useRouter();
@@ -149,8 +150,11 @@ export default function BaselinePage() {
           <div className="flex-1 overflow-y-auto p-6 space-y-6">
             {/* Network & Accessibility Metrics */}
             {!demoMode && <MetricsCard type="baseline" />}
+
+            {/* Markov Mobility Model */}
+            {!demoMode && <MarkovInsights type="baseline" />}
             
-            {/* Distribution & Critical Nodes */}
+            {/* Distribution & Critical Nodes */}}
             {!demoMode && (
               <div className="grid grid-cols-1 gap-4">
                 <NodeDistribution nodes={baselineNodes} />

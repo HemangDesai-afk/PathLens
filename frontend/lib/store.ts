@@ -12,6 +12,8 @@ export interface Node {
   dist_to_school?: number;
   dist_to_hospital?: number;
   dist_to_park?: number;
+  demand_shift_score?: number;
+  stationary_prob?: number;
 }
 
 export interface Suggestion {

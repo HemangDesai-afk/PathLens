@@ -22,6 +22,13 @@ interface MetricsSummary {
     travel_time_min_mean: number;
     travel_time_score_mean: number;
   };
+  markov?: {
+    n_hexagons: number;
+    convergence_iterations: number;
+    convergence_residual: number;
+    stationary_entropy: number;
+    demand_shift_mean: number;
+  };
 }
 
 export function MetricsCard({ type }: MetricsCardProps) {
@@ -261,6 +268,53 @@ export function MetricsCard({ type }: MetricsCardProps) {
           </div>
         </div>
       </Card>
+
+      {/* Markov Demand Shift Gauge */}
+      {metrics.markov && (
+        <Card className="bg-[#1b2328] border-white/5 p-5">
+          <div className="flex justify-between items-center mb-4">
+            <h4 className="text-sm font-bold text-white">Mobility Demand Shift</h4>
+            <span className="text-[10px] text-purple-400 font-medium">Markov Model</span>
+          </div>
+          <div className="grid grid-cols-3 gap-4">
+            <div className="flex flex-col items-center gap-2">
+              <div className="relative size-20">
+                <svg className="size-full -rotate-90" viewBox="0 0 36 36">
+                  <path
+                    className="text-[#27333a]"
+                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="3"
+                  />
+                  <path
+                    className="text-purple-500"
+                    d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeDasharray={`${metrics.markov.demand_shift_mean * 100}, 100`}
+                    strokeWidth="3"
+                  />
+                </svg>
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <span className="text-sm font-bold text-white">
+                    {Math.round(metrics.markov.demand_shift_mean * 100)}
+                  </span>
+                </div>
+              </div>
+              <span className="text-xs text-gray-400">Demand</span>
+            </div>
+            <div className="flex flex-col items-center justify-center">
+              <span className="text-2xl font-bold text-white">{metrics.markov.n_hexagons}</span>
+              <span className="text-xs text-gray-400 mt-1">Regions</span>
+            </div>
+            <div className="flex flex-col items-center justify-center">
+              <span className="text-2xl font-bold text-white">{metrics.markov.stationary_entropy.toFixed(1)}</span>
+              <span className="text-xs text-gray-400 mt-1">Entropy</span>
+            </div>
+          </div>
+        </Card>
+      )}
     </div>
   );
 }

@@ -37,6 +37,7 @@ async def root():
             "nodes": "/api/nodes?type={baseline|optimized}",
             "h3_aggregations": "/api/h3-aggregations?type={baseline|optimized}",
             "metrics_summary": "/api/metrics-summary?type={baseline|optimized}",
+            "markov_demand": "/api/markov-demand?type={baseline|optimized}",
             "pois": "/api/pois",
             "suggestions": "/api/suggestions",
             "feasibility": "/api/feasibility/{amenity}",
@@ -109,6 +110,8 @@ class Node(BaseModel):
     dist_to_school: Optional[float] = None
     dist_to_hospital: Optional[float] = None
     dist_to_park: Optional[float] = None
+    demand_shift_score: Optional[float] = None
+    stationary_prob: Optional[float] = None
 
 class Suggestion(BaseModel):
     type: str
@@ -184,7 +187,9 @@ async def get_nodes(
                 betweenness_centrality=row.get('betweenness_centrality'),
                 dist_to_school=row.get('dist_to_school'),
                 dist_to_hospital=row.get('dist_to_hospital'),
-                dist_to_park=row.get('dist_to_park')
+                dist_to_park=row.get('dist_to_park'),
+                demand_shift_score=row.get('demand_shift_score'),
+                stationary_prob=row.get('stationary_prob'),
             )
             nodes.append(node)
         
@@ -211,6 +216,48 @@ async def get_h3_aggregations(type: str = Query(..., pattern="^(baseline|optimiz
         return {"hexagons": hexagons}
     except Exception as e:
         logger.error(f"Error processing H3 aggregations: {e}")
+        raise HTTPException(status_code=500, detail=f"Error reading data: {str(e)}")
+
+@app.get("/api/markov-demand")
+async def get_markov_demand(type: str = Query("baseline", pattern="^(baseline|optimized)$")):
+    """Get Markov Chain Mobility Model hex-level demand shift data."""
+    prefix = "baseline_" if type == "baseline" else "optimized_"
+    filepath = os.path.join(DATA_DIR, f"{prefix}markov_hex_demand.csv")
+
+    # Also try without prefix (default pipeline output)
+    if not os.path.exists(filepath):
+        filepath = os.path.join(DATA_DIR, "markov_hex_demand.csv")
+
+    if not os.path.exists(filepath):
+        logger.warning(f"Markov demand data not found for type {type}")
+        return {"hexagons": [], "summary": None}
+
+    try:
+        df = pd.read_csv(filepath, index_col=0)
+        df = df.replace({np.nan: None})
+        hexagons = []
+        for hex_id, row in df.iterrows():
+            hexagons.append({
+                "h3": str(hex_id),
+                "stationary_prob": row.get("stationary_prob"),
+                "mean_accessibility": row.get("mean_accessibility"),
+                "demand_shift_ratio": row.get("demand_shift_ratio"),
+                "demand_shift_score": row.get("demand_shift_score"),
+            })
+
+        # Load summary if available
+        summary = None
+        summary_path = os.path.join(DATA_DIR, f"{prefix}markov_summary.json")
+        if not os.path.exists(summary_path):
+            summary_path = os.path.join(DATA_DIR, "markov_summary.json")
+        if os.path.exists(summary_path):
+            with open(summary_path, 'r') as f:
+                summary = json.load(f).get("markov")
+
+        logger.info(f"Returning {len(hexagons)} Markov demand hexagons for type {type}")
+        return {"hexagons": hexagons, "summary": summary}
+    except Exception as e:
+        logger.error(f"Error reading Markov demand data: {e}")
         raise HTTPException(status_code=500, detail=f"Error reading data: {str(e)}")
 
 @app.get("/api/metrics-summary")

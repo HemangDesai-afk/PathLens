@@ -21,6 +21,8 @@ interface MapNode {
   y: number; // latitude
   score?: number;
   type?: string;
+  demand_shift_score?: number;
+  stationary_prob?: number;
 }
 
 interface MapSuggestion {
@@ -148,6 +150,8 @@ export default function MapComponent({
         <div class="text-xs">
           <strong>Node ID:</strong> ${node.osmid}<br/>
           ${node.score !== undefined ? `<strong>Score:</strong> ${node.score.toFixed(1)}/100<br/>` : ''}
+          ${node.demand_shift_score !== undefined && node.demand_shift_score !== null ? `<strong>Demand Shift:</strong> ${(node.demand_shift_score * 100).toFixed(1)}%<br/>` : ''}
+          ${node.stationary_prob !== undefined && node.stationary_prob !== null ? `<strong>Stationary π:</strong> ${node.stationary_prob.toExponential(2)}<br/>` : ''}
           ${node.type ? `<strong>Type:</strong> ${node.type}<br/>` : ''}
           <strong>Lat:</strong> ${node.y.toFixed(6)}<br/>
           <strong>Lng:</strong> ${node.x.toFixed(6)}
