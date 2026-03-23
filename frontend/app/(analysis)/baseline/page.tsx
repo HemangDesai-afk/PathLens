@@ -155,12 +155,13 @@ export default function BaselinePage() {
 
           <div className="flex items-center gap-3">
             <div className="flex items-center bg-[#1b2328] rounded-lg p-1 border border-white/10">
-              <button className="px-3 py-1.5 rounded text-xs font-medium bg-[#8fd6ff] text-[#101518]">
+              <button className="px-3 py-1.5 rounded text-xs font-medium bg-[#8fd6ff] text-[#101518] cursor-default">
                 Single View
               </button>
               <button
-                className="px-3 py-1.5 rounded text-xs font-medium text-gray-400 hover:text-white"
-                onClick={() => router.push("/comparison")}
+                className="px-3 py-1.5 rounded text-xs font-medium text-gray-600 cursor-not-allowed"
+                disabled
+                title="Available in Phase 2"
               >
                 Split View
               </button>
@@ -309,11 +310,11 @@ export default function BaselinePage() {
 
             {/* CTA */}
             <Button
-              onClick={handleProceedToOptimization}
-              className="w-full h-12 bg-[#8fd6ff] hover:bg-[#b0e2ff] text-[#101518] font-bold shadow-[0_0_20px_rgba(143,214,255,0.2)]"
+              disabled
+              className="w-full h-12 bg-[#27333a] text-gray-400 font-bold border border-white/10 cursor-not-allowed"
             >
-              View Optimized Scenario
-              <ArrowRight className="ml-2 h-5 w-5" />
+              Optimization (Phase 2)
+              <ArrowRight className="ml-2 h-5 w-5 opacity-50" />
             </Button>
           </div>
         </motion.aside>

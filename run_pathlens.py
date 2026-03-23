@@ -153,7 +153,8 @@ Examples:
     
     # Determine which pipelines to run
     run_data = requested_pipeline in ['all', 'data'] and not skip_data
-    run_optimization = requested_pipeline in ['all', 'optimization'] and not skip_optimization
+    # Phase 1: Disable optimization completely to ensure no GA/MILP results exist
+    run_optimization = False
 
     progress_path = project_root / 'data' / 'optimization' / 'runs' / 'progress.json'
     stage_percents = {

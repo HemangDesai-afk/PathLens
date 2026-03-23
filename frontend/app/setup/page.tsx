@@ -453,7 +453,7 @@ export default function SetupPage() {
               type="button"
             >
               <Sparkles className="mr-2 h-5 w-5" />
-              Run Optimization
+              Run Baseline Analysis
             </Button>
           </div>
         </aside>
