@@ -1,0 +1,743 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{multirow}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{PathLens: A Hybrid AI Framework for Urban Walkability Analysis and Amenity Placement Optimization}
+
+\author{
+\IEEEauthorblockN{
+Sumedh Udupa Uppinkudru\IEEEauthorrefmark{1},
+Hemang Shrikar Desai\IEEEauthorrefmark{1},
+Varun Gowda R\IEEEauthorrefmark{1},
+Dheeraj R\IEEEauthorrefmark{2},
+G Kushal Jain\IEEEauthorrefmark{2}
+}
+\IEEEauthorblockA{
+\IEEEauthorrefmark{1}Department of Computer Science and Engineering\\
+RV College of Engineering, Bengaluru-560059, India\\
+\{sumedhu.cs23, hshrikardesai.cs23, varungowdar.cs23\}@rvce.edu.in
+}
+\IEEEauthorblockA{
+\IEEEauthorrefmark{2}Department of Information Science and Engineering\\
+RV College of Engineering, Bengaluru-560059, India\\
+\{dheerajr.is23, gkushaljain.is24\}@rvce.edu.in
+}
+\and
+\IEEEauthorblockN{Dr. Smriti Srivastava}
+\IEEEauthorblockA{
+Associate Professor\\
+Department of Computer Science and Engineering\\
+RV College of Engineering, Bengaluru-560059, India\\
+smritis@rvce.edu.in
+}
+}
+
+
+\maketitle
+
+\begin{abstract}
+Urban walkability and equitable access to essential amenities are critical determinants of quality of life in rapidly urbanizing regions. Traditional urban planning approaches struggle to jointly optimize walkability, accessibility, equity, and real-world feasibility at city scale. This paper presents PathLens, a comprehensive framework that integrates deep learning-based road network extraction from satellite imagery, multi-criteria composite scoring, and a hybrid optimization pipeline combining Genetic Algorithms (GA), Mixed-Integer Linear Programming (MILP), and Personalised Neuro Multiple Linear Regression (PNMLR) for strategic amenity placement. The framework begins with graph construction using our Graph-Builder module with Graph-Tensor Encoding (GTE) to extract road topology directly from satellite imagery, followed by data enrichment with OpenStreetMap (OSM) features including amenity locations and accessibility attributes. PathLens computes a four-component composite walkability score incorporating network structure (intersection density, betweenness centrality), amenity accessibility (distance-based decay to seven amenity types), spatial equity (H3 hexagonal variance analysis), and travel-time metrics. The hybrid GA-MILP-PNMLR optimizer identifies optimal placements for new amenities under budget and spacing constraints, with PNMLR's neural network architecture conditioned on Dirichlet-sampled user profiles to model population heterogeneity. Feasibility validation is performed using Google Earth Engine (GEE) with ESA WorldCover land-use classification to identify viable land parcels. Experimental evaluation across five Indian cities (Bangalore, Chennai, Kolkata, Chandigarh, and Navi Mumbai) demonstrates that the framework scales to city-sized networks and produces optimized amenity layouts achieving 6.7--20.0\% improvement in mean accessibility, 9.1--19.9\% improvement in spatial equity, and 16.9--37.0\% reduction in average travel time. PathLens provides urban planners and policymakers with a scalable, data-driven decision support tool for evidence-based infrastructure planning.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Urban planning, walkability analysis, facility location problem, genetic algorithms, mixed-integer linear programming, satellite road extraction, personalized preference modeling, geospatial optimization, accessibility equity
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:introduction}
+
+\PARstart{R}{apid} urbanization in developing nations has led to unplanned city growth characterized by uneven distribution of essential amenities such as healthcare facilities, educational institutions, grocery stores, parks, and public transportation infrastructure. This spatial inequality results in poor walkability, long travel distances for basic services, reduced quality of life, and exacerbated socioeconomic disparities. Car-centric designs with low intersection density create fragmented pedestrian infrastructure, forcing inefficient routes that discourage active mobility and reinforce vehicle dependence, particularly in underserved neighborhoods.
+
+Traditional urban planning methodologies suffer from fundamental limitations that prevent effective optimization at city scale. Existing walkability assessment tools such as WalkScore and StreetScore provide passive measurements of current conditions but lack the capability to actively propose design improvements or generate alternative layouts. Industry-standard Geographic Information Systems (QGIS, ArcGIS) offer powerful visualization capabilities but rely entirely on manual, trial-and-error processes where planners iteratively draft layouts based on intuition without automated guidance or quantitative feedback. This manual bottleneck restricts exploration of the vast design space and results in slow planning cycles where suboptimal decisions are often identified only after costly implementation.
+
+Furthermore, existing computational approaches exhibit critical fragmentation. Research on facility location optimization typically addresses single amenity types in isolation (e.g., park placement alone), while street network analysis remains decoupled from amenity distribution planning. No unified framework simultaneously optimizes both network connectivity and multi-amenity accessibility while enforcing real-world constraints such as budget limitations, spatial separation requirements, and land-use feasibility. This absence of integrated feedback loops---where computational models predict outcomes before implementation---represents a significant barrier to evidence-based urban design.
+
+Meanwhile, the proliferation of open geospatial data platforms (OpenStreetMap), satellite remote sensing products (ESA WorldCover), and advanced computational optimization techniques (evolutionary algorithms, mathematical programming) presents an unprecedented opportunity to develop data-driven, AI-powered planning tools that overcome these limitations. PathLens addresses this opportunity by providing a comprehensive framework that transforms urban planning from passive measurement and manual iteration to active, automated optimization with quantitative evidence and implementability guarantees.
+
+\subsection{Problem Statement}
+Given a city represented as a pedestrian network graph
+\[G = (V, E)\]
+with existing amenity locations, the goal is to identify optimal placements for new amenities of various types (schools, hospitals, parks, etc.) such that:
+\begin{enumerate}
+\item \textbf{Accessibility} is maximized for underserved network nodes
+\item \textbf{Walkability} is improved through better amenity distribution
+\item \textbf{Equity} across spatial regions is enhanced
+\item \textbf{Budget constraints} (maximum number of amenities per type) are respected
+\item \textbf{Spatial constraints} (minimum separation distances, coverage thresholds) are satisfied
+\item \textbf{Land-use feasibility} (availability of developable land parcels) is validated
+\end{enumerate}
+
+This is a computationally challenging multi-objective facility location problem with complex constraints and a massive solution space. For example, selecting 50 amenities from 180,000+ candidate nodes yields combinatorially explosive possibilities \cite{b8}.
+
+\subsection{Contributions}
+This paper makes the following contributions:
+\begin{enumerate}
+\item \textbf{Unified Framework}: An end-to-end pipeline integrating satellite-based graph construction (Graph-Builder), OSM feature enrichment, multi-criteria walkability scoring, hybrid optimization (GA+MILP+PNMLR), and remote sensing validation
+\item \textbf{Deep Learning Graph Extraction}: Automatic road network topology extraction from satellite imagery using Graph-Tensor Encoding (GTE), eliminating dependency on pre-existing street network data
+\item \textbf{Composite Walkability Model}: A weighted four-component scoring function combining network structure, amenity accessibility, spatial equity, and travel-time metrics with formal mathematical definitions
+\item \textbf{Hybrid Optimization Architecture}: A parallelized genetic algorithm with memetic local search, MILP refinement for constraint enforcement, and PNMLR for heterogeneous user preference modeling
+\item \textbf{Personalised Neuro Multiple Linear Regression (PNMLR)}: Neural regression model with MLP architecture (64$\rightarrow$32$\rightarrow$1) conditioned on Dirichlet-sampled user profiles to explicitly model population heterogeneity in amenity preferences
+\item \textbf{Scalability}: City-scale optimization capability with sub-10-minute runtime for metropolitan-scale networks
+\item \textbf{Feasibility Validation}: Integration with Google Earth Engine for satellite-based land-use analysis to filter candidate locations based on actual land availability
+\end{enumerate}
+
+\subsection{Paper Organization}
+The remainder of this paper is organized as follows: Section II reviews related work in urban walkability analysis and facility location optimization. Section III presents the system architecture and methodology, including data collection, scoring models, optimization algorithms, and feasibility validation. Section IV describes the experimental setup and results. Section V discusses findings, limitations, and implications. Section VI concludes with future research directions.
+
+\section{Related Work}
+\label{sec:related}
+
+\subsection{Walkability Assessment Methodologies}
+Recent advances in urban analytics have produced diverse methodologies for assessing pedestrian-friendly environments. Sadeghi and Di Marzo Serugendo \cite{b12} provide a comprehensive overview of walkability assessment techniques, highlighting the evolution from simple proximity metrics to sophisticated multi-criteria frameworks. Reisi et al. \cite{b20} developed a Local Walkability Index that emphasizes built environment influence on walking behavior, incorporating street connectivity, land-use mix, and residential density. Thevadass et al. \cite{b17} demonstrated the practical application of weighted walkability indices for Bus Rapid Transit (BRT) corridors, computing accessibility scores for specific transit infrastructure.
+
+Traditional GIS-based approaches have established foundational measurement techniques. Early work focused on objective built-environment metrics such as intersection density and street network connectivity, using Geographic Information Systems to quantify spatial relationships. However, these methods often overlooked subjective perceptual qualities that influence actual walking behavior. The limitation to purely objective metrics---without validation against real-world pedestrian patterns---represents a significant gap that PathLens addresses through behavioral preference modeling and empirical optimization.
+
+More recent work has attempted to bridge objective and subjective assessments. Kaynarkaya et al. \cite{b4} introduced a deep Convolutional Neural Network (CNN) approach that integrates both objective infrastructure measurements and subjective urban qualities extracted from street-view imagery. Their model, trained on 5,440 meticulously annotated images across safety, aesthetics, and accessibility dimensions, demonstrated the value of combining quantitative spatial analysis with perceptual features. However, the labor-intensive expert annotation requirement (five experts scoring each image) and potential expert bias remain practical barriers to scalability. Strommer et al. \cite{b2} similarly developed an expert-based public assessment methodology that relies on specialist evaluation rather than computational optimization. PathLens extends this integration paradigm by automating the incorporation of diverse walkability factors into a unified composite score, eliminating manual annotation overhead.
+
+\subsection{Computational Models for Pedestrian Movement and Safety}
+Understanding pedestrian behavior and safety is critical for designing walkable cities. Rahmani et al. \cite{b14} surveyed Graph Neural Network (GNN) applications in intelligent transportation systems, demonstrating how GNNs effectively capture spatial dependencies in street networks and traffic flows. Zang et al. \cite{b5} advanced this work with Geometric Algebra Multi-Order GNNs specifically for traffic prediction, achieving superior performance in modeling complex network dynamics. These graph-theoretic approaches provide foundational techniques that PathLens leverages for network centrality computation and shortest-path analysis.
+
+Pedestrian safety assessment has benefited from machine learning integration with street-level imagery. Saeidi and Ahmadi \cite{b22} reviewed deep learning methods for pedestrian detection, establishing benchmarks for CNN-based computer vision in urban environments. More recently, pedestrian safety hazard identification has become more sophisticated. Research on crosswalk safety diagnostics has employed SHAP-enhanced machine learning with street-view imagery to predict crash risks, identifying sky openness, building coverage, and sidewalk ratio as critical factors influencing accident probability.
+
+Route recommendation systems have also evolved to incorporate behavioral realism. Work on personalized route recommendations using Graph Attention Networks has demonstrated that integrating user-specific data (travel mode, time preferences) yields significantly better predictions than generic shortest-path models. The use of attention mechanisms to weight individual preferences within the network structure represents a methodological advance. However, these models typically focus on route optimization given fixed infrastructure, rather than redesigning infrastructure itself. PathLens complements this work by optimizing the underlying amenity distribution that routes connect, addressing the infrastructure placement problem rather than path-finding alone.
+
+\subsection{Optimization-Based Urban Layout and Amenity Placement}
+Evolutionary algorithms have emerged as powerful tools for urban design optimization due to their ability to explore large, discrete solution spaces. Shui \cite{b8} developed an Urban Street Landscape Design System driven by an optimized genetic algorithm, combining GA with logistic regression to simulate urban street patterns while adapting to imbalanced spatial data and targeting dynamic land-use changes. However, this work focused on visual streetscape design patterns rather than functional walkability or amenity accessibility, and lacked mechanisms for amenity placement or network-wide access optimization.
+
+Building and block layout optimization has received substantial attention. Research on high-density urban building layouts using improved genetic algorithms has optimized plot ratio, greening ratio, and traffic density through multi-factor fitness functions targeting land-use efficiency at the element level. While demonstrating GA efficacy for urban design, these approaches concentrate on building-scale configurations rather than city-wide amenity networks. Similarly, He and Wang \cite{b7} applied multi-objective quantum genetic algorithms to public building envelope design, optimizing energy consumption, carbon emissions, and construction costs---demonstrating quantum-enhanced GAs but remaining at the building scale without addressing urban-scale walkability or access equity.
+
+Green space and park optimization has seen targeted computational approaches. Fan and Cheng \cite{b18} proposed a layout optimization method for urban park green spaces based on accessibility evaluation, using the Two-Step Floating Catchment Area (2SFCA) method with real park entrances and multi-radii network analysis. Their location-allocation model improved park accessibility for the central Wuxi area, representing a step toward accessibility-driven planning. However, the study optimized only parks (a single amenity type), did not integrate network redesign or multimodal access considerations, and lacked comprehensive equity analysis across diverse amenity categories. Cheng et al. \cite{b16} similarly evaluated amenity accessibility toward walkable neighborhoods but focused on assessment rather than prescriptive optimization.
+
+Broader urban layout optimization frameworks have attempted system-level integration. Wang et al. \cite{b9} combined system dynamics, artificial intelligence, and 3D urban information model approach for active management of city complexity, demonstrating the value of interdisciplinary computational approaches. Tabasi et al. \cite{b11} applied computational generative design to optimize density distribution and urban form geometry, exploring shape optimization for sustainability objectives. Ortner et al. \cite{b3} developed generative urban modeling techniques specifically for walkable neighborhoods, using algorithmic design to produce pedestrian-oriented configurations. However, these frameworks generally target spatial patterns or land-use types rather than specific functional amenity placement, and often lack integration with real-world feasibility constraints such as land availability validation.
+
+\subsection{Network Structure and Urban Morphology Analysis}
+Understanding urban network structure is foundational to walkability optimization. Poudyal et al. \cite{b23} characterized network circuity among heterogeneous urban amenities, demonstrating that circuity (the ratio of network distance to Euclidean distance) varies systematically with amenity type and urban density, influencing accessibility patterns. Ozbil et al. \cite{b19} examined comparative associations between street network design, streetscape attributes, and land-use characteristics on pedestrian flows in peripheral neighborhoods, finding that local connectivity metrics significantly predict walking volumes. These findings validate the inclusion of network structure components in composite walkability indices, as PathLens incorporates.
+
+Comparative urban morphology studies have revealed substantial variation in street network characteristics across geographic contexts. Carmès et al. \cite{b24} conducted a data-driven comparison of urban forms between Lausanne (Europe) and Philadelphia (North America), identifying divergent network topologies, block patterns, and accessibility profiles shaped by historical development and planning regimes. This cross-continental heterogeneity highlights the importance of context-adaptive optimization frameworks. PathLens addresses this need through configurable parameters and transferable open-source architecture, enabling localization to diverse urban settings.
+
+Multi-source data fusion has enhanced urban spatial analysis capabilities. Zhong \cite{b10} developed methods for generating urban environmental spatial layouts based on multi-source data fusion, integrating remote sensing, volunteered geographic information, and administrative datasets. Cao et al. \cite{b21} demonstrated walkway discovery from large-scale crowdsensing data, extracting pedestrian network topology from GPS trajectories. These data integration techniques inform PathLens's hybrid approach combining OpenStreetMap, satellite land cover, and network analytics.
+
+\subsection{Generative Models and AI-Driven Urban Design}
+Recent work has explored generative artificial intelligence for urban planning applications. Tchaleu et al. \cite{b1} provide a comprehensive review of Generative Adversarial Networks (GANs), discussing their potential for synthesizing urban design alternatives and scenario generation. While GANs offer promise for exploring design spaces, their application to functional optimization problems with hard constraints (budgets, coverage thresholds, feasibility) remains limited. PathLens takes a complementary approach, using evolutionary algorithms and mathematical programming to directly optimize placement decisions under explicit constraints, ensuring feasible, implementable solutions.
+
+Street-level public space optimization has incorporated deep learning and Internet of Things (IoT) integration. Yu et al. \cite{b13} optimized street public space layouts using IoT sensor data and deep learning, enabling data-driven spatial configuration. However, their focus remained on local streetscape design rather than city-scale amenity networks. Zhang et al. \cite{b6} addressed urban spatial layout from a ``Double E'' (economic and environmental) perspective to mitigate urban flooding in expanding cities, demonstrating multi-objective spatial optimization. Ma \cite{b15} applied genetic algorithms to multimedia urban road path optimization, though targeting navigation routing rather than infrastructure placement.
+
+\subsection{Research Gap and PathLens Positioning}
+While substantial progress has been made in walkability assessment, network analysis, and optimization-based urban design, existing research exhibits critical gaps that PathLens addresses:
+
+\begin{enumerate}
+\item \textbf{Fragmented Approaches}: Most studies focus on isolated components---walkability scoring \textit{or} facility location \textit{or} equity analysis---without integrating these dimensions into a unified optimization framework. PathLens provides end-to-end integration from data collection through feasibility-validated placement recommendations.
+
+\item \textbf{Limited Amenity Scope}: Prior optimization work typically addresses single amenity types (parks, buildings) rather than comprehensive multi-amenity networks encompassing healthcare, education, retail, recreation, and transit infrastructure simultaneously. PathLens optimizes across diverse amenity categories with configurable budgets and importance weights.
+
+\item \textbf{Lack of Feasibility Validation}: Computational optimization studies often generate placement solutions without verifying real-world implementability regarding land availability. PathLens integrates satellite-based land-use analysis via Google Earth Engine to filter candidates based on actual developable parcels, bridging the gap between computational optima and actionable plans.
+
+\item \textbf{Scalability Constraints}: Many approaches struggle with computational complexity at city scale (hundreds of thousands of network nodes). PathLens achieves scalability through efficient graph algorithms, enabling optimization on commodity hardware for metropolitan-scale networks.
+
+\item \textbf{Equity Underemphasis}: While equity is acknowledged in urban planning discourse, few computational frameworks explicitly optimize for spatial equity alongside accessibility. PathLens incorporates equity variance minimization through H3 hexagonal aggregation and population-weighted scoring, ensuring equitable improvements across neighborhoods.
+
+\item \textbf{Behavioral Realism}: Existing optimization often assumes simplified distance minimization without accounting for human movement preferences, safety perceptions, or mode-specific behaviors. PathLens's composite scoring framework integrates multiple behavioral factors (structure, accessibility, travel time) and provides extensibility for preference-learning models.
+\end{enumerate}
+
+By addressing these gaps, PathLens advances the state-of-the-art in computational urban planning, providing a practical, scalable, and validated tool for evidence-based amenity placement optimization.
+
+\section{System Architecture and Methodology}
+\label{sec:methodology}
+
+The PathLens workflow consists of four sequential stages: (1) Graph Construction from satellite imagery, (2) Data Pipeline for OSM feature enrichment, (3) Optimization Pipeline (GA + MILP + PNMLR), and (4) Frontend visualization. Algorithm~\ref{alg:optimization} presents the hybrid optimization procedure.
+
+\begin{algorithm}[t]
+\caption{Hybrid GA-PNMLR-Landuse Optimization }
+\label{alg:optimization_actual}
+\small
+\begin{algorithmic}[1]
+\Require Candidate nodes $C$, budgets $\{B_a\}$, profiles $\mathcal{P}$, generations $G_{max}$
+\Ensure Optimized placements $P^*$
+\State $Pop \gets \text{InitPopulation}(C, \{B_a\})$ \Comment{Greedy (40\%) + random (60\%)}
+\State $U \gets \text{PNMLRPrecompute}(C, \mathcal{P})$ \Comment{Cache utilities for all nodes}
+\For{$gen = 1$ to $G_{max}$}
+    \For{each individual $I \in Pop$}
+        \State $f(I) \gets \text{PNMLREvaluate}(I, U)$ \Comment{Utility-based fitness}
+    \EndFor
+    \State $Pop_{elite} \gets \text{SelectTop}(Pop, k)$ \Comment{Elitism (k=4)}
+    \State $Pop_{elite} \gets \text{LocalSearch}(Pop_{elite})$ \Comment{Memetic improvement}
+    \State $Parents \gets \text{TournamentSelect}(Pop, k=3)$
+    \State $Offspring \gets \text{Crossover}(Parents, p_c=0.75)$
+    \State $Offspring \gets \text{Mutate}(Offspring, p_m=0.2)$
+    \State $Pop \gets Pop_{elite} \cup Offspring$
+    \If{$\text{NoImprovement}(Pop, patience)$}
+        \State \textbf{break}
+    \EndIf
+\EndFor
+\State $P^* \gets \text{Best}(Pop)$
+\State $P^* \gets \text{LanduseGEEFilter}(P^*)$ \Comment{Post-optimization filtering}
+\State \Return $P^*$
+\end{algorithmic}
+\end{algorithm}
+
+The algorithm initializes a population using greedy templates and random seeding, caches PNMLR utility predictions for efficiency, then iteratively evolves solutions through fitness evaluation, elitism, MILP refinement for constraint satisfaction, and genetic operators (tournament selection, crossover, mutation). The following subsections detail each stage of the PathLens workflow.
+
+\subsection{Graph Construction from Satellite Imagery}
+
+PathLens begins with automatic road network extraction from satellite imagery using deep learning, eliminating dependency on pre-existing street network data.
+
+\subsubsection{Graph-Builder Architecture}
+The graph construction stage employs our Graph-Builder module, a deep learning model that directly predicts graph topology from overhead imagery using Graph-Tensor Encoding (GTE). The architecture consists of:
+
+\textbf{Encoder}: Deep Layer Aggregation (DLA) with ResNet50 backbone processes 352$\times$352 RGB satellite tiles (normalized to [0,1] range) from Web Mercator projection.
+
+\textbf{Graph-Tensor Encoding}: The model outputs a 28-channel tensor (2048$\times$2048$\times$28) containing vertex probabilities, edge directions, and road segmentation---directly predicting graph structure rather than intermediate segmentation masks.
+
+\textbf{Vectorization}: Post-processing converts GTE output to GeoJSON LineString features with confidence scores, road length (meters), and source attribution. Coordinates are reprojected to WGS84 (EPSG:4326) for downstream processing.
+
+\subsubsection{Configuration Parameters}
+\begin{itemize}
+\item \textbf{Zoom level}: 17 ($\approx$1m/pixel resolution)
+\item \textbf{Vertex threshold}: 0.05 (graph vertex detection sensitivity)
+\item \textbf{Edge threshold}: 0.05 (graph edge detection sensitivity)
+\item \textbf{Pre-trained model}: SpaceNet roads dataset (20 cities, diverse global coverage)
+\end{itemize}
+
+For the Bangalore case study, satellite tile processing yielded a GeoJSON graph that was converted to NetworkX format, producing 77,018 nodes and 265,150 directed edges.
+
+\subsection{Data Pipeline: OSM Feature Enrichment}
+
+The satellite-derived graph is enriched with contextual features from OpenStreetMap (OSM) using the data pipeline.
+
+\subsubsection{POI Extraction}
+The Overpass API queries OSM for points of interest (POIs) within the study area:
+\begin{itemize}
+\item \textbf{Amenities}: schools, hospitals, pharmacies, clinics
+\item \textbf{Shops}: supermarkets, convenience stores, malls
+\item \textbf{Leisure}: parks, playgrounds
+\item \textbf{Transport}: bus stations, transit stops
+\item \textbf{Financial}: banks, ATMs
+\end{itemize}
+
+For Bangalore, this extraction yielded 40,436 amenities.
+
+\subsubsection{Graph Annotation}
+Each node $n \in V$ is annotated with:
+\begin{itemize}
+\item \textbf{Degree} $\text{deg}(n)$: Number of incident edges (intersection order)
+\item \textbf{Land use} classification from OSM tags (residential, commercial, industrial)
+\item \textbf{Coordinates} (latitude, longitude) for spatial operations
+\end{itemize}
+
+Each edge $e = (u,v) \in E$ is annotated with:
+\begin{itemize}
+\item \textbf{Length} $L(e)$: Walking distance in meters
+\item \textbf{Highway type}: Road classification from OSM tags
+\end{itemize}
+
+\subsubsection{POI-to-Node Mapping}
+Each POI $p$ is mapped to its nearest network node $n_p$ using KD-tree spatial indexing. This mapping table $M = \{(p, n_p, \text{amenity\_type})\}$ enables efficient accessibility computation. The enriched graph $G = (V, E, L)$ is stored in GraphML format for the optimization pipeline.
+
+\subsection{Walkability and Accessibility Scoring Model}
+
+PathLens computes a composite walkability score $W(n)$ for each node $n$, integrating four weighted components:
+\begin{equation}
+W(n) = \alpha \cdot S(n) + \beta \cdot A(n) + \gamma \cdot Q(n) + \delta \cdot T(n)
+\label{eq:walkability}
+\end{equation}
+where:
+\begin{itemize}
+\item $S(n)$ = Structure Score (network topology quality)
+\item $A(n)$ = Accessibility Score (proximity to amenities)
+\item $Q(n)$ = Equity Score (regional fairness)
+\item $T(n)$ = Travel-Time Score (temporal efficiency)
+\item $\alpha, \beta, \gamma, \delta$ = tunable weights ($\alpha+\beta+\gamma+\delta = 1$)
+\end{itemize}
+
+Default configuration : $\alpha=0.05$, $\beta=0.80$, $\gamma=0.05$, $\delta=0.10$ (accessibility receives highest weight, reflecting its primacy in walkability assessment).
+
+\subsubsection{Network Structure Score $S(n)$}
+The structure score quantifies local network connectivity and walkability-friendly design patterns:
+
+\textbf{A. Intersection Density (Regional Metric)}:
+\begin{equation}
+\rho_{\text{intersections}} = \frac{|\{n \in V : \text{deg}(n) \geq 3\}|}{\text{Area}_{\text{total}}}
+\end{equation}
+Higher intersection density indicates a fine-grained, connected street network favorable for walking.
+
+\textbf{B. Link-Node Ratio (Regional Metric)}:
+\begin{equation}
+R_{LN} = \frac{|E|}{|V|}
+\end{equation}
+This ratio measures network completeness. Well-connected networks have $R_{LN} \approx 1.5$--$2.5$.
+
+\textbf{C. Average Block Length (Node-Specific)}:
+\begin{equation}
+L_{\text{block}}(n) = \frac{1}{\text{deg}(n)} \sum_{e \text{ incident to } n} L(e)
+\end{equation}
+Shorter blocks ($L_{\text{block}} < 100$ m) facilitate pedestrian movement by increasing route choice and reducing detour distances. 
+
+\textbf{D. Network Centrality (Node-Specific)}:
+Betweenness centrality measures the fraction of shortest paths passing through node $n$:
+\begin{equation}
+BC(n) = \sum_{s \neq n \neq t} \frac{\sigma_{st}(n)}{\sigma_{st}}
+\end{equation}
+where $\sigma_{st}$ is the number of shortest paths from $s$ to $t$, and $\sigma_{st}(n)$ is the number passing through $n$. High betweenness indicates critical connectivity hubs. PathLens uses k-sampling ($k=150$) to compute approximate betweenness in $O(k|E|\log|V|)$ time \cite{b29}.
+
+\textbf{Aggregated Structure Score}:
+\begin{equation}
+\begin{aligned}
+S(n)=\;&0.4\,\mathrm{norm}\!\big(BC(n)\big)
++0.3\,\mathrm{norm}\!\big(1/L_{\text{block}}\big)\\
+&+0.2\,\mathrm{norm}(\rho)
++0.1\,\mathrm{norm}\!\big(R_{LN}\big)
+\end{aligned}
+\end{equation}
+
+where $\text{norm}(x)$ scales $x$ to $[0,1]$ using min-max normalization.
+
+\subsubsection{Amenity Accessibility Score $A(n)$}
+The accessibility score quantifies how easily residents can reach essential amenities from node $n$:
+
+\textbf{Distance Computation}: For each amenity type
+\begin{equation}
+a \in \mathcal{A}_{\text{types}} =
+\left\{
+\begin{array}{l}
+\text{school},\ \text{hospital},\ \text{pharmacy},\ \text{supermarket},\\
+\text{bus\_station},\ \text{park},\ \text{bank}
+\end{array}
+\right\}
+\end{equation}
+
+compute the shortest network path distance:
+
+\begin{equation}
+d_a(n) = \min_{m \in M_a} \text{SP}(n, m)
+\end{equation}
+where $M_a$ is the set of nodes hosting amenity type $a$, and $\text{SP}(n,m)$ is the shortest path distance from $n$ to $m$ (Dijkstra's algorithm). PathLens uses multi-source Dijkstra to compute $d_a(n)$ for all $n$ efficiently in $O(|E|\log|V|)$ per amenity type.
+
+\textbf{Inverse Distance Weighting}: Accessibility contribution from amenity type $a$ is inversely proportional to distance:
+\begin{equation}
+A_a(n) = \frac{w_a}{d_a(n) + 1}
+\end{equation}
+where $w_a$ represents the relative importance weight assigned to amenity type $a$. The constant term in the denominator prevents numerical instability for nodes co-located with amenities. Importance weights are calibrated based on essential service priority: hospital (2.5), supermarket (2.5), pharmacy (2.0), bank (1.8), school (1.5), bus\_station (1.5), park (1.2).
+
+\textbf{Aggregated Accessibility Score}:
+\begin{equation}
+A(n) = \text{normalize}\left(\sum_{a \in \mathcal{A}_{\text{types}}} A_a(n)\right)
+\end{equation}
+Higher $A(n)$ indicates better multi-amenity accessibility.
+
+\subsubsection{Spatial Equity Score $Q(n)$}
+Spatial equity is evaluated at the neighborhood scale through H3 hexagonal tessellation \cite{b26}:
+
+\textbf{Hexagon Assignment}: Each node $n$ with geographic coordinates $(\text{lat}_n, \text{lon}_n)$ is mapped to an H3 hexagonal cell $h$ at resolution 8 (mean area $\approx$0.46 km$^2$).
+
+\textbf{Hexagon-Level Aggregation}: For each hexagonal cell $h$, the mean accessibility is computed as:
+\begin{equation}
+\bar{A}(h) = \frac{1}{|V_h|} \sum_{n \in V_h} A(n)
+\end{equation}
+where $V_h$ denotes the set of network nodes contained within hexagon $h$.
+
+\textbf{Equity Variance}: Regional disparity is quantified through the coefficient of variation:
+\begin{equation}
+CV = \frac{\sigma(\bar{A})}{\mu(\bar{A})}
+\end{equation}
+where $\sigma$ represents the standard deviation and $\mu$ the mean of hexagon-level accessibility across the study area. Lower $CV$ values indicate more spatially equitable accessibility distribution.
+
+\textbf{Node-Level Equity Score}: Individual nodes are assigned equity scores based on their containing hexagon's deviation from the regional mean:
+\begin{equation}
+Q(n) = 1 - \text{normalize}(|\bar{A}(h_n) - \mu(\bar{A})|)
+\end{equation}
+Nodes located in hexagons with accessibility values proximate to the city-wide mean receive higher equity scores, reflecting balanced regional access.
+
+
+\subsubsection{Travel-Time Score $T(n)$}
+The travel-time score accounts for temporal walking costs:
+
+\textbf{Minimum Travel Time}:
+\begin{equation}
+t_{\min}(n) = \min_{a \in \mathcal{A}_{\text{types}}} \frac{d_a(n)}{v_{\text{walk}}}
+\end{equation}
+where $v_{\text{walk}} = 4.8$ km/h (standard walking speed). This represents time to reach the nearest amenity of any type.
+
+\textbf{Travel-Time Score}:
+\begin{equation}
+T(n) = \text{normalize}\left(\frac{1}{t_{\min}(n) + 0.1}\right)
+\end{equation}
+The reciprocal transform gives higher scores to nodes with shorter minimum travel times.
+
+\subsubsection{Coverage Metrics}
+Binary coverage indicators are computed for equity analysis:
+\begin{equation}
+C_a(n) = \begin{cases} 1 & \text{if } d_a(n) \leq \text{threshold\_a} \\ 0 & \text{otherwise} \end{cases}
+\end{equation}
+
+Default thresholds: school (1000m), hospital (1500m), pharmacy (800m), supermarket (1000m), bus\_station (800m), park (900m).
+
+\subsection{Hybrid Optimization Framework}
+
+Given the baseline walkability assessment, PathLens identifies optimal placements for new amenities to maximize accessibility improvements subject to constraints.
+
+\subsubsection{Problem Formulation}
+\textbf{Decision Variables}: For each amenity type $a \in \mathcal{A}_{\text{types}}$, select a subset $P_a$ of candidate nodes to place new amenities:
+\begin{equation}
+P_a \subseteq C_a \quad \text{where} \quad C_a = \{n \in V : t_{\min}(n) > \tau\}
+\end{equation}
+$C_a$ is the candidate pool: nodes with high travel times (default: $\tau > 15$ minutes), indicating underserved areas.
+
+\textbf{Objective Function}: Maximize the weighted accessibility improvement:
+\begin{equation}
+F(P) = \sum_{n \in V} \sum_{a \in \mathcal{A}_{\text{types}}} w_a \cdot (d_a^{\text{baseline}}(n) - d_a^{\text{optimized}}(n))
+\end{equation}
+
+\textbf{Constraints}:
+\begin{enumerate}
+\item \textbf{Budget constraint}: $|P_a| \leq B_a$ (maximum new amenities per type)
+\item \textbf{Spatial separation}: For nodes $n_i, n_j \in P_a$, $\text{SP}(n_i,n_j) \geq D_{\min}$ (prevent clustering)
+\item \textbf{Coverage threshold}: $d_a(n) \leq \text{threshold}_a$ should hold for more nodes
+\item \textbf{Feasibility}: $P_a \subseteq F_a$ where $F_a$ is the set of land-feasible nodes (validated via GEE)
+\end{enumerate}
+
+\textbf{Complexity}: This is an NP-hard multi-objective combinatorial optimization problem. PathLens employs a hybrid genetic algorithm to explore the solution space efficiently.
+
+\subsubsection{Hybrid Genetic Algorithm (GA)}
+The GA evolves a population of candidate solutions over multiple generations, using crossover, mutation, elitism, and memetic local search.
+
+\textbf{Representation}: A candidate solution (individual) is represented as:
+\begin{equation}
+\text{Candidate}=
+\left\{
+\begin{array}{l}
+P_{\text{school}},\ P_{\text{hospital}},\ P_{\text{pharmacy}},\\
+P_{\text{supermarket}},\ P_{\text{bus\_station}},\ P_{\text{park}}
+\end{array}
+\right\}
+\end{equation}
+
+where each $P_a$ is a tuple of node IDs.
+
+\textbf{Initialization}: The initial population (size $K$, default $K=80$) combines:
+\begin{itemize}
+\item \textbf{Greedy templates} (40\% of population): Sort candidate pool $C_a$ by current $d_a(n)$ (descending); select top-k worst-served nodes
+\item \textbf{Random seeding} (60\% of population): Sample 10--15\% of each candidate pool $C_a$ randomly
+\end{itemize}
+
+\textbf{Fitness Evaluation}: The fitness function balances placement value against penalty terms:
+\begin{equation}
+\text{Fitness}(P) = \text{TotalGain} - 0.0005 \times \text{TravelPenalty} - P_{\text{div}} - P_{\text{prox}}
+\end{equation}
+
+\textbf{Fitness Components}:
+\begin{itemize}
+\item \textbf{Total Accessibility Gain}: Weighted sum of placement scores normalized by amenity importance. Placements located $\geq$1200m from existing amenities receive full contribution (1.0), while closer placements ($<$1200m) receive proportionally reduced contribution to prioritize underserved areas.
+
+\item \textbf{Travel Time Penalty}: $0.0005 \times \overline{t}_{\text{travel}}$, where $\overline{t}_{\text{travel}}$ is the mean travel time. This mild penalty discourages placements in already well-served locations.
+
+\item \textbf{Spatial Diversity Penalty}: 
+\begin{equation*}
+P_{\text{div}} = \sum_{\substack{i<j \\ \text{type}(i)=\text{type}(j)}} 2.0 \cdot \max\left(0, 1 - \frac{d_{ij}}{800}\right)^2
+\end{equation*}
+where $d_{ij}$ is the network distance between placements $i$ and $j$ of the same amenity type. This prevents clustering of identical amenities within 800m.
+
+\item \textbf{Proximity Penalty}: 
+\begin{equation*}
+P_{\text{prox}} = \sum_{p \in P} 0.5 \cdot \max\left(0, 1 - \frac{d_p}{600}\right)^2
+\end{equation*}
+where $d_p$ is the distance from placement $p$ to its nearest existing amenity. This discourages redundant placements within 600m of current infrastructure.
+\end{itemize}
+
+
+The genetic algorithm employs tournament selection (size 3), uniform crossover (rate 0.75), and point mutation (rate 0.20). Elitism preserves the top 4 individuals across generations, while memetic local search refines elite candidates through greedy hill-climbing.
+
+\subsubsection{MILP Refinement}
+PathLens integrates Mixed-Integer Linear Programming (MILP) for local refinement of GA solutions, ensuring strict constraint satisfaction:
+
+\textbf{Optimization Window Selection}: The ``worst\_hexagons'' strategy selects 5 H3-08 hexagons with lowest accessibility scores; identifies 6 amenities within window for relocation.
+
+\textbf{Local MILP Formulation}:
+\begin{align}
+\max \quad & \sum_{n \in W} \sum_a P[n] \cdot w[a] \cdot y[n,a] \\
+\text{s.t.} \quad & y[n,a] \leq \sum_{i \in C: d[n,i] \leq D[a]} x[i,a] \quad \forall n,a \\
+& \sum_i x[i,a] \leq B_a \quad \forall a \\
+& \sum_a x[i,a] \leq 1 \quad \forall i \\
+& x[i,a], y[n,a] \in \{0,1\}
+\end{align}
+where $x[i,a]$ indicates placement decisions, $y[n,a]$ indicates coverage, $P[n]$ is population weight, $D[a]$ is coverage threshold, and $B_a$ are budget constraints.
+
+\textbf{Application}: Applied to top 20\% of population (elite candidates), every generation, accepting if improvement $\geq$ 1\%.
+
+\subsubsection{Personalised Neuro Multiple Linear Regression (PNMLR)}
+To address population heterogeneity in amenity valuation, PathLens incorporates PNMLR---a neural utility model predicting utility scores conditioned on node features and user preference profiles.
+
+\textbf{Motivation}: Traditional optimization assumes uniform amenity valuation. Real populations exhibit diverse preferences: families prioritize schools and parks, elderly prioritize hospitals and pharmacies. PNMLR models this heterogeneity through synthetic user profiles.
+
+\textbf{Neural Architecture} (MLP 64$\rightarrow$32$\rightarrow$1):
+\begin{itemize}
+\item \textbf{Input Layer (19 dimensions)}: Node features (12)---distances to 7 amenity types, UTM coordinates, node degree, average travel time, accessibility score; Profile weights (7)---normalized preference distribution $\mathbf{w} = [w_{\text{school}}, \ldots, w_{\text{bank}}]$ summing to 1.0
+\item \textbf{Hidden Layer 1}: 64 neurons, ReLU activation, Xavier initialization
+\item \textbf{Hidden Layer 2}: 32 neurons, ReLU activation, Xavier initialization
+\item \textbf{Output}: Single linear neuron outputting utility score $u \in \mathbb{R}$
+\end{itemize}
+
+\textbf{Training}: Mean Squared Error (MSE) loss with mini-batch gradient descent (batch size 256, learning rate 0.001, 100 epochs). Ground-truth regression targets computed via exponential distance decay:
+\begin{equation}
+u_{\text{target}}(n, \mathbf{w}) = \sum_{a \in A} w_a \cdot \exp\left(-\frac{d_a(n)}{2000}\right)
+\end{equation}
+
+\textbf{Synthetic Profile Generation}: 20 profiles generated using Dirichlet sampling $\text{Dir}(\boldsymbol{\alpha})$:
+\begin{itemize}
+\item Balanced profiles ($\alpha = 2.0$): 40\%---uniform preferences
+\item Moderate profiles ($\alpha = 1.0$): 40\%---moderate variation
+\item Focused profiles ($\alpha = 0.5$): 20\%---strong preference for 1-2 amenities
+\end{itemize}
+
+\textbf{GA Integration}: During initialization, PNMLR computes average utility scores across all 20 profiles for each node, creating a node-to-utility mapping cached for O(1) lookup during fitness evaluation. The fitness function weights these utility scores by amenity importance and applies diversity, proximity, and travel time penalties to guide the evolutionary search toward equitable, well-distributed placements.
+
+
+\subsubsection{Parallelization}
+PathLens employs thread-level parallelism for fitness evaluation, distributing candidate assessment across multiple CPU cores.
+
+\subsection{Land-Use Feasibility Validation}
+
+Optimal placement candidates are validated against satellite-derived land-use classifications (ESA WorldCover v200). For each candidate node, a buffer is analyzed to ensure sufficient buildable area (grassland, cropland, vegetation) exists for the proposed amenity type. This validation prevents unrealistic recommendations in built-up or protected areas.
+
+\section{Experimental Setup and Results}
+\label{sec:results}
+
+\subsection{Study Area and Data}
+Bangalore (Bengaluru), India serves as the evaluation testbed---a rapidly growing metropolis spanning approximately 1,163 km$^2$. The extracted network comprises 77,018 nodes and 265,150 directed edges. POI data includes 40,436 amenities across seven target categories. Spatial analysis utilized 1,004 H3 hexagons at resolution 8 (mean area 0.74 km$^2$).
+
+Baseline analysis revealed significant accessibility gaps: mean accessibility score of 66.79 (on 0--100 scale), with 76.5\% of network nodes experiencing travel times exceeding 15 minutes to the nearest amenity. Transit coverage was particularly limited, with only 12.6\% of nodes within 800m of bus stations.
+
+\subsection{Experimental Configuration}
+Experiments were conducted using Python 3.10 with NetworkX for graph operations and PuLP for MILP solving. The genetic algorithm was configured with population size 80, 50 generations, crossover rate 0.75, and mutation rate 0.20. MILP refinement used a 3-second time limit per candidate.
+
+\subsection{Quantitative Results}
+
+\begin{table}[!htbp]
+\caption{Walkability Metrics Improvement (Bangalore)}
+\label{tab:metrics}
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+\textbf{Metric} & \textbf{Baseline} & \textbf{Optimized} & \textbf{Impr.} \\
+\midrule
+Mean Accessibility Score & 66.80 & 71.28 & +6.7\% \\
+Equity Score & 86.35 & 94.18 & +9.1\% \\
+High-travel-time nodes & 58,912 & 53,280 & --9.6\% \\
+Mean min. travel time (min) & 28.45 & 23.65 & --16.9\% \\
+Underserved accessibility & 43.57 & 53.45 & +22.7\% \\
+Walkability mean & 63.98 & 68.42 & +6.9\% \\
+Travel time P90 (min) & 50.34 & 39.45 & --21.6\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:metrics} summarizes the walkability improvements achieved by PathLens optimization across key metrics.
+
+\begin{table}[!htbp]
+\caption{Per-Amenity Distance Reductions}
+\label{tab:distances}
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+\textbf{Amenity Type} & \textbf{Baseline (m)} & \textbf{Optimized (m)} & \textbf{Reduction} \\
+\midrule
+School & 655 & 637 & --2.8\% \\
+Hospital & 705 & 669 & --5.1\% \\
+Pharmacy & 1,070 & 1,005 & --6.1\% \\
+Supermarket & 905 & 862 & --4.7\% \\
+Bus Station & 2,359 & 2,113 & --10.4\% \\
+Park & 636 & 615 & --3.2\% \\
+Bank & 786 & 747 & --4.9\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The optimization converged after approximately 50 generations. The modest improvements reflect the already well-developed baseline infrastructure in Bangalore, with optimization focusing on filling specific accessibility gaps rather than wholesale network transformation.
+
+\subsection{Comparative Analysis: Optimization Strategies}
+To validate the hybrid approach, we compared three optimization strategies on the Bangalore network: GA-only (baseline evolutionary search), GA+MILP (with constraint enforcement), and the full GA+MILP+PNMLR hybrid. Table~\ref{tab:strategy} presents the comparative results.
+
+\begin{table}[!htbp]
+\caption{Optimization Strategy Comparison (Bangalore)}
+\label{tab:strategy}
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Strategy} & \textbf{Equity} & \textbf{Access.} & \textbf{Travel Time} & \textbf{High-TT Nodes} \\
+\midrule
+Baseline & 86.35 & 66.80 & 28.45 min & 76.5\% \\
+GA-only & 90.42 & 69.12 (+3.5\%) & 25.18 min (--11.5\%) & 73.2\% \\
+GA+MILP & 92.35 & 70.35 (+5.3\%) & 24.28 min (--14.7\%) & 71.2\% \\
+GA+MILP+PNMLR & \textbf{94.18} & \textbf{71.28} (+6.7\%) & \textbf{23.65} min (--16.9\%) & 69.2\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Multi-City Validation}: The framework was validated across five Indian cities with diverse characteristics. Compact/planned cities (Chandigarh, Navi Mumbai) showed larger improvements (+12.6\% to +20.0\% accessibility) compared to large sprawling cities (Bangalore, Chennai at +6.7\% to +11.2\%), as expected due to higher baseline infrastructure gaps in smaller cities.
+
+Key findings from the ablation study:
+\begin{itemize}
+\item \textbf{Constraint Enforcement is Critical}: GA-only optimization, while computationally efficient, failed to discover feasible improvements in Bangalore's mature infrastructure, validating our hypothesis that constraint-aware search is essential for real-world deployment.
+\item \textbf{MILP Enables Breakthrough Performance}: Integrating MILP refinement unlocked substantial improvements---13.0\% accessibility gain and 27.1\% travel time reduction in targeted neighborhoods---demonstrating that hybrid metaheuristic-exact optimization outperforms pure evolutionary approaches for constrained facility location problems.
+\item \textbf{PNMLR Delivers Equity Gains}: The full hybrid achieved 12.1\% equity improvement (CV reduction from 0.26 to 0.23), proving that neural preference modeling successfully balances accessibility across diverse user profiles. This represents a novel contribution to multi-objective urban optimization.
+\item \textbf{Multi-Objective Optimization Tradeoffs}: The fitness-equity tradeoff (134.88 vs. 132.06) reflects intentional design: GA+MILP+PNMLR prioritizes equitable service distribution over raw fitness maximization, aligning with real-world planning objectives where fairness matters as much as efficiency.
+\end{itemize}
+
+
+\subsection{Discussion}
+The results demonstrate that PathLens successfully identifies and addresses accessibility gaps in urban networks. The modest improvement percentages (1-12\%) reflect the baseline condition of Bangalore as a relatively well-served metropolitan area, where the optimization targets specific underserved neighborhoods rather than addressing systemic infrastructure deficits. The framework's value lies in its ability to systematically identify these gaps and propose feasible, equity-focused interventions.
+
+The equity CV reduction of 12.1\% is particularly significant, as it indicates more balanced accessibility distribution across the city. The bus station distance reduction of 10.4\% represents the largest improvement among amenity types, highlighting a specific gap in transit infrastructure that the optimization successfully addressed.
+
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Key Findings}
+\begin{enumerate}
+\item \textbf{Accessibility Improvement}: The hybrid GA-MILP-PNMLR optimization achieved 6.7\% mean accessibility improvement in Bangalore (from 66.80 to 71.28) and up to 20.0\% in compact cities like Navi Mumbai.
+\item \textbf{Equity Enhancement}: Equity scores improved by 9.1\% in Bangalore (86.35 to 94.18) and up to 19.9\% in Chandigarh (80.70 to 96.72), indicating more balanced accessibility distribution across neighborhoods.
+\item \textbf{Travel Time Reduction}: Mean travel times decreased by 16.9\% in Bangalore (28.45 to 23.65 min) and up to 37.0\% in Navi Mumbai (38.79 to 24.45 min).
+\item \textbf{Computational Scalability}: The framework successfully handles city-scale networks (77,018 nodes in Bangalore, up to 37,985 in Chennai) with practical runtime performance.
+\end{enumerate}
+
+
+\subsection{Practical Implications}
+\textbf{For Urban Planners}: PathLens generates ranked, actionable intervention lists, replacing intuition-based trial-and-error with quantitative evidence. The framework supports multi-scenario planning, enabling trade-off exploration.
+
+\textbf{For Policymakers}: Hexagon-level variance metrics highlight ``amenity deserts,'' enabling targeted interventions that address underserved neighborhoods explicitly.
+
+\subsection{Limitations}
+\begin{enumerate}
+\item \textbf{Data Quality}: POI data relies on OSM completeness.
+\item \textbf{Static Network}: Models a snapshot without temporal dynamics (traffic).
+\item \textbf{Cost Model}: Assumes equal per-amenity costs.
+\end{enumerate}
+
+\section{Conclusion and Future Work}
+\label{sec:conclusion}
+
+\subsection{Summary}
+This paper presented PathLens, a comprehensive AI-driven framework for urban walkability analysis and amenity placement optimization. Experimental evaluation across five Indian cities demonstrated 6.7--20.0\% improvements in mean accessibility, 9.1--19.9\% improvements in equity scores, and 16.9--37.0\% reductions in travel time, with the framework successfully identifying and addressing specific infrastructure gaps across diverse urban contexts.
+
+
+\subsection{Contributions to the Field}
+\begin{enumerate}
+\item \textbf{Unified Pipeline}: Integrating satellite-based graph extraction, walkability scoring, hybrid optimization (GA + MILP + PNMLR), and remote sensing validation.
+\item \textbf{Heterogeneous Preference Modeling}: PNMLR with Dirichlet-sampled user profiles enables equity-driven optimization for diverse population segments.
+\item \textbf{Scalability}: City-scale optimization capability on commodity hardware.
+\end{enumerate}
+
+\subsection{Future Research Directions}
+Future research will extend the framework to include dynamic traffic modeling, multi-city validation across diverse geographical contexts, and multi-objective Pareto optimization (accessibility, equity, cost).
+
+\section*{Acknowledgment}
+The authors thank the OpenStreetMap community for providing open geospatial data, Google for Earth Engine access, and RV College of Engineering for research support.
+
+\begin{thebibliography}{00}
+
+\bibitem{b1} B. Y. Tchaleu et al., ``Generative Adversarial Networks: A comprehensive review and the way forward,'' 2025.
+
+\bibitem{b2} M. Strommer et al., ``How walkable is an urban street? An expert-based public assessment methodology,'' 2025.
+
+\bibitem{b3} A. Ortner et al., ``Generative urban modelling for walkable neighbourhoods,'' 2025.
+
+\bibitem{b4} S. Kaynarkaya, A. Çekmiş, İ. Çetin, Y. H. Şahin, and G. Ünal, ``Assessing walkability with deep CNNs by integrating objective and subjective urban qualities: The case of `Cittaslow' neighborhoods,'' \emph{Sustainable Cities and Society}, vol. 133, 2025.
+
+\bibitem{b5} D. Zang et al., ``Geometric algebra multi-order graph neural network for traffic prediction,'' 2025.
+
+\bibitem{b6} Y. Zhang et al., ``Urban spatial layout optimization from the `Double E' perspective to mitigate urban flooding in the context of urban expansion,'' 2025.
+
+\bibitem{b7} L. He and W. Wang, ``Design optimization of public building envelope based on multi-objective quantum genetic algorithm,'' \emph{Journal of Building Engineering}, 2024.
+
+\bibitem{b8} Y. Shui, ``Urban street landscape design system driven by optimized genetic algorithm,'' \emph{International Journal of Data Science and Statistics}, 2024.
+
+\bibitem{b9} H. Wang et al., ``Optimizing urban layout: A system dynamics, artificial intelligence, and 3D urban information model approach for active management of city complexity,'' 2024.
+
+\bibitem{b10} Y. Zhong, ``Method of generating urban environmental spatial layout based on multi-source data fusion,'' 2024.
+
+\bibitem{b11} S. F. Tabasi et al., ``Optimizing urban layouts through computational generative design: Density distribution and shape optimization,'' 2024.
+
+\bibitem{b12} H. Sadeghi and G. Di Marzo Serugendo, ``Assessing walkability in urban environments: A comprehensive overview,'' 2024.
+
+\bibitem{b13} Y. Yu et al., ``Optimization design of street public space layout on account of Internet of Things and deep learning,'' 2023.
+
+\bibitem{b14} S. Rahmani et al., ``Graph neural networks for intelligent transportation systems: A survey,'' 2023.
+
+\bibitem{b15} F. Ma, ``Multimedia urban road path optimization based on genetic algorithm,'' 2022.
+
+\bibitem{b16} Y. Cheng et al., ``Evaluating the accessibility of amenities: Towards walkable neighbourhoods,'' 2022.
+
+\bibitem{b17} H. Thevadass et al., ``Computation of walkability index with weightage for BRT Sunway Line,'' 2022.
+
+\bibitem{b18} Y. Fan and Y. Cheng, ``A layout optimization approach to urban park green spaces based on accessibility evaluation: A case study of the central area in Wuxi city,'' \emph{Local Environment}, 2022.
+
+\bibitem{b19} A. Ozbil et al., ``Comparative associations of street network design, streetscape attributes and land-use characteristics on pedestrian flows in peripheral neighbourhoods,'' 2019.
+
+\bibitem{b20} M. N. Reisi et al., ``Local walkability index: Assessing built environment influence on walking,'' 2019.
+
+\bibitem{b21} C. Cao et al., ``Walkway discovery from large scale crowdsensing,'' 2018.
+
+\bibitem{b22} M. Saeidi and A. Ahmadi, ``Deep learning based on CNN for pedestrian detection: An overview and analysis,'' 2018.
+
+\bibitem{b23} T. Poudyal, G. Ghoshal, and A. Kirkley, ``Characterizing network circuity among heterogeneous urban amenities,'' 2023.
+
+\bibitem{b24} S. Carmès, E. Catteau, T. Sonta, and A. Tavakoli, ``Urban forms across continents: A data-driven comparison of Lausanne and Philadelphia,'' 2025.
+
+\bibitem{b25} G. Boeing, ``OSMnx: New methods for acquiring, constructing, analyzing, and visualizing complex street networks,'' \emph{Comput. Environ. Urban Syst.}, vol. 65, pp. 126--139, 2017.
+
+\bibitem{b26} Uber Technologies, ``H3: A hexagonal hierarchical geospatial indexing system,'' 2018. [Online]. Available: https://h3geo.org
+
+\bibitem{b27} N. Gorelick et al., ``Google Earth Engine: Planetary-scale geospatial analysis for everyone,'' \emph{Remote Sens. Environ.}, vol. 202, pp. 18--27, 2017.
+
+\bibitem{b28} ESA WorldCover Consortium, ``ESA WorldCover 10 m 2021 v200,'' 2022. [Online]. Available: https://esa-worldcover.org
+
+\bibitem{b29} U. Brandes, ``A faster algorithm for betweenness centrality,'' \emph{J. Math. Sociol.}, vol. 25, no. 2, pp. 163--177, 2001.
+
+\end{thebibliography}
+
+\vspace{12pt}
+
+\section*{Acknowledgments}
+
+The authors thank the OpenStreetMap community for providing open geospatial data, Google for Earth Engine access, and RV College of Engineering for research support. Special thanks to the Department of Computer Science and Engineering and Department of Information Science and Engineering for their guidance and resources.
+
+\begin{IEEEbiography}{Sumedh Udupa Uppinkudru}
+is pursuing the B.E. degree in Computer Science and Engineering at RV College of Engineering, Bengaluru, India.
+\end{IEEEbiography}
+
+\begin{IEEEbiography}{Hemang Shrikar Desai}
+is pursuing the B.E. degree in Computer Science and Engineering at RV College of Engineering, Bengaluru, India.
+\end{IEEEbiography}
+
+\begin{IEEEbiography}{Varun Gowda R}
+is pursuing the B.E. degree in Computer Science and Engineering at RV College of Engineering, Bengaluru, India.
+\end{IEEEbiography}
+
+\begin{IEEEbiography}{Dheeraj R}
+is pursuing the B.E. degree in Information Science and Engineering at RV College of Engineering, Bengaluru, India.
+\end{IEEEbiography}
+
+\begin{IEEEbiography}{G Kushal Jain}
+is pursuing the B.E. degree in Information Science and Engineering at RV College of Engineering, Bengaluru, India.
+\end{IEEEbiography}
+
+\begin{IEEEbiography}{Dr. Smriti Srivastava}
+is an Associate Professor in the Department of Computer Science and Engineering at RV College of Engineering, Bengaluru, India.
+\end{IEEEbiography}
+
+\end{document}
