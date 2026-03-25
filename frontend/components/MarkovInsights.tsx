@@ -155,23 +155,13 @@ export function MarkovInsights({ onToggleLayer, type = 'baseline', mode }: Marko
             </p>
           </div>
         </div>
-
-        <div className="space-y-2">
-          <DemandBar
-            label="Mean Demand Shift"
-            value={summary.mean_demand_shift}
-            icon={<Activity className="h-3 w-3" />}
-            color="text-[#8fd6ff]"
-            description="Average service gap across the city hubs."
-          />
-          <DemandBar
-            label="Max Demand Shift"
-            value={summary.max_demand_shift}
-            icon={<TrendingUp className="h-3 w-3" />}
-            color="text-amber-400"
-            description="The most underserved high-movement hub."
-          />
-        </div>
+        <DemandBar
+          label="Mean Demand Shift"
+          value={summary.mean_demand_shift}
+          icon={<Activity className="h-3 w-3" />}
+          color="text-[#8fd6ff]"
+          description="Average service gap across the city hubs."
+        />
 
         <div className="flex justify-between items-center text-xs pt-1 border-t border-white/5 group relative">
           <div className="flex items-center gap-1.5 cursor-help">
@@ -190,25 +180,6 @@ export function MarkovInsights({ onToggleLayer, type = 'baseline', mode }: Marko
           <div className="text-[10px] p-2 bg-green-500/10 border border-green-500/20 rounded text-green-400 flex items-center gap-2">
             <ArrowLeftRight className="h-3 w-3" />
             <span>Demand coverage improved by {summary.improvement_pct}% in hotspots.</span>
-          </div>
-        )}
-
-        {summary.top_demand_hexes && summary.top_demand_hexes.length > 0 && (
-          <div className="pt-2 border-t border-white/5">
-            <p className="text-[10px] text-gray-500 uppercase tracking-wider mb-2">
-              Top Demand Zones
-            </p>
-            <div className="space-y-1.5">
-              {summary.top_demand_hexes.slice(0, 5).map((hex: any, i: number) => (
-                <div key={hex.h3} className="flex items-center justify-between text-[10px]">
-                  <div className="flex items-center gap-2">
-                    <span className="text-amber-400/70 font-mono w-4">#{i + 1}</span>
-                    <span className="text-gray-400 font-mono truncate max-w-[120px]">{hex.h3}</span>
-                  </div>
-                  <span className="font-mono">{hex.demand_shift.toFixed(3)}</span>
-                </div>
-              ))}
-            </div>
           </div>
         )}
       </div>

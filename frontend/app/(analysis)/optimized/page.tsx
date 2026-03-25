@@ -226,7 +226,10 @@ export default function OptimizedPage() {
       const validSuggestions = suggestions.filter(
         (s) => s.geometry?.coordinates,
       );
-      const amenities = transformSuggestionsToAmenities(
+      // Fetch current Markov data for the report
+      const markovData = await pathLensAPI.getMarkovDemand(selectedCity, 'optimized', optimizationResults?.mode).catch(() => null);
+
+      const aList = transformSuggestionsToAmenities(
         validSuggestions as any,
       );
 
@@ -238,11 +241,16 @@ export default function OptimizedPage() {
         location: location || `${cityNameFormatted}, India`,
         baselineScore,
         optimizedScore,
-        amenities,
+        amenities: aList,
         generatedAt: new Date(),
         baselineMetrics: baselineMetrics,
         optimizedMetrics: optimizedMetrics,
         optimizationMode: "GA + MILP + PNMLR",
+        markovSummary: markovData?.summary ? {
+          mean_demand_shift: markovData.summary.mean_demand_shift,
+          entropy: markovData.summary.entropy,
+          improvement_pct: markovData.summary.improvement_pct
+        } : undefined,
         optimizationResults: optimizationResults
           ? {
               generation: optimizationResults.generation,

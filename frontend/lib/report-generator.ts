@@ -60,6 +60,11 @@ export interface ReportData {
     baselineMetrics?: MetricsData;
     optimizedMetrics?: MetricsData;
     optimizationMode?: string;
+    markovSummary?: {
+        mean_demand_shift: number;
+        entropy: number;
+        improvement_pct?: number;
+    };
     optimizationResults?: {
         generation?: number;
         fitness?: number;
@@ -126,7 +131,25 @@ export async function generateOptimizationReport(
     // Footer for page 1
     drawPageFooter(pdf, pageWidth, pageHeight);
 
-    // === PAGE 2: Detailed Amenity Table ===
+    // === PAGE 2: Markov Mobility Analysis ===
+    if (data.markovSummary) {
+        pdf.addPage();
+        yPos = margin;
+        
+        // Header
+        pdf.setFillColor(27, 35, 40);
+        pdf.rect(0, 0, pageWidth, 25, 'F');
+        pdf.setTextColor(143, 214, 255);
+        pdf.setFontSize(16);
+        pdf.setFont('helvetica', 'bold');
+        pdf.text('Markov Mobility Analysis', margin, 16);
+        yPos = 40;
+
+        yPos = drawMarkovAnalysis(pdf, data, margin, contentWidth, yPos);
+        drawPageFooter(pdf, pageWidth, pageHeight);
+    }
+
+    // === PAGE 4: Detailed Amenity Table ===
     pdf.addPage();
     yPos = margin;
 
@@ -641,6 +664,61 @@ function drawFooter(pdf: jsPDF, data: ReportData, pageWidth: number, pageHeight:
         pageHeight - 10,
         { align: 'center' }
     );
+}
+
+function drawMarkovAnalysis(pdf: jsPDF, data: ReportData, margin: number, contentWidth: number, yPos: number): number {
+    if (!data.markovSummary) return yPos;
+
+    pdf.setFontSize(12);
+    pdf.setTextColor(51, 51, 51);
+    pdf.setFont('helvetica', 'bold');
+    pdf.text('Movement & Service Gap Analysis', margin, yPos);
+    yPos += 8;
+
+    pdf.setFillColor(248, 250, 252);
+    pdf.setDrawColor(200, 200, 200);
+    pdf.roundedRect(margin, yPos, contentWidth, 50, 3, 3, 'FD');
+
+    const col1 = margin + 15;
+    const col2 = margin + contentWidth / 2 + 5;
+
+    // Metrics
+    pdf.setFontSize(9);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setTextColor(100, 100, 100);
+    pdf.text('Mean Demand Shift', col1, yPos + 12);
+    pdf.text('Distribution Entropy', col2, yPos + 12);
+
+    pdf.setFont('helvetica', 'bold');
+    pdf.setTextColor(51, 51, 51);
+    pdf.setFontSize(14);
+    pdf.text(data.markovSummary.mean_demand_shift.toFixed(3), col1, yPos + 22);
+    pdf.text(data.markovSummary.entropy.toFixed(2), col2, yPos + 22);
+
+    // Explanation
+    pdf.setFontSize(8);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setTextColor(120, 120, 120);
+    const shiftDesc = "The average gap between where people move and where services are located. Lower is better.";
+    const entropyDesc = "Measures the uniformity of traffic flow. Higher values indicate more distributed movement.";
+    
+    pdf.text(pdf.splitTextToSize(shiftDesc, contentWidth / 2 - 20), col1, yPos + 30);
+    pdf.text(pdf.splitTextToSize(entropyDesc, contentWidth / 2 - 20), col2, yPos + 30);
+
+    // Optimization Impact
+    if (data.markovSummary.improvement_pct !== undefined) {
+        yPos += 60;
+        pdf.setFillColor(240, 253, 244);
+        pdf.setDrawColor(16, 185, 129);
+        pdf.roundedRect(margin, yPos, contentWidth, 20, 2, 2, 'FD');
+        
+        pdf.setFontSize(10);
+        pdf.setTextColor(16, 185, 129);
+        pdf.setFont('helvetica', 'bold');
+        pdf.text(`Optimization Impact: ${data.markovSummary.improvement_pct}% Reduction in Service Gap`, margin + 10, yPos + 12);
+    }
+
+    return yPos + 30;
 }
 
 /**
