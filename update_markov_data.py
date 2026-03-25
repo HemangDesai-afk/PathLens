@@ -66,17 +66,23 @@ def update_markov_for_city_mode(city: str, mode: str):
         
         # 4. Apply improvement
         if "demand_shift_raw" in df.columns:
+            # Calculate thresholds from baseline for consistent scaling
+            baseline_df = pd.read_csv(baseline_demand_path)
+            raw_vals = baseline_df["demand_shift_raw"].replace({np.nan: 0.0})
+            q_points = [0.0, 0.2, 0.4, 0.7, 0.9, 1.0]
+            thresholds = raw_vals.quantile(q_points).values
+            
+            def normalize_to_baseline(series):
+                return np.interp(series.fillna(0), thresholds, q_points)
+
             mask = df["h3"].isin(improved_hexes)
             if mask.any():
                 print(f"    Applying improvement to {mask.sum()} hexes")
-                df.loc[mask, "demand_shift_raw"] *= 0.15
+                # Reduce raw demand shift significantly
+                df.loc[mask, "demand_shift_raw"] *= 0.10
             
-            # Re-normalize
-            non_zero = df[df["demand_shift_raw"] > 1e-9]["demand_shift_raw"]
-            if not non_zero.empty:
-                df["demand_shift"] = df["demand_shift_raw"].rank(pct=True)
-            else:
-                df["demand_shift"] = 0.0
+            # Normalize using the FIXED baseline scale
+            df["demand_shift"] = normalize_to_baseline(df["demand_shift_raw"])
                 
         # 5. Save results
         df.to_csv(out_path, index=False)

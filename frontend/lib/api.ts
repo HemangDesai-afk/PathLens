@@ -85,6 +85,7 @@ export interface MarkovSummary {
   mean_demand_shift: number;
   max_demand_shift: number;
   std_demand_shift: number;
+  improvement_pct?: number;
   top_demand_hexes: Array<{
     h3: string;
     stationary_prob: number;

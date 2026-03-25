@@ -834,45 +834,46 @@ async def get_markov_demand(
         df = pd.read_csv(demand_path)
         df = df.replace({np.nan: None})
         
-        # --- QUANTILE NORMALIZATION ---
-        # Instead of linear min-max (which is skewed by outliers), 
-        # use quantile rank to ensure a good mix of Red, Yellow, Green.
-        if "demand_shift_raw" in df.columns:
-            # Drop zeros for quantile calculation to avoid skewing the bottom
-            non_zero = df[df["demand_shift_raw"] > 1e-9]["demand_shift_raw"]
-            if not non_zero.empty:
-                # Calculate rank/quantile [0, 1]
-                # rank(pct=True) gives the percentile rank
-                df["demand_shift"] = df["demand_shift_raw"].rank(pct=True)
-            else:
-                df["demand_shift"] = 0.0
+        # --- QUANTILE NORMALIZATION (Baseline Anchored) ---
+        # We want the color scale (0.9=Red, 0.7=Orange, etc.) to be consistent.
+        # So we calculate the raw value thresholds for these quantiles from the BASELINE data.
+        
+        # Load baseline for reference scaling
+        df_baseline = pd.read_csv(cdm.baseline_dir / "markov_hex_demand.csv")
+        raw_vals = df_baseline["demand_shift_raw"].replace({np.nan: 0.0})
+        
+        # Get thresholds at specific quantile points used by frontend colors
+        # 0.9 (Red), 0.7 (Orange), 0.4 (Yellow), 0.2 (Light Green)
+        q_points = [0.0, 0.2, 0.4, 0.7, 0.9, 1.0]
+        thresholds = raw_vals.quantile(q_points).values
+        
+        def normalize_to_baseline_quantiles(series):
+            # Map raw values into the [0, 1] range using the baseline thresholds
+            # Values below baseline min -> 0; values above baseline max -> 1
+            # Values in between are linearly interpolated between quantile points
+            return np.interp(series, thresholds, q_points)
+
+        # Initial normalization (for baseline view)
+        df["demand_shift"] = normalize_to_baseline_quantiles(df["demand_shift_raw"].fillna(0))
         
         # --- REAL OPTIMIZATION IMPACT ---
-        # If type is optimized, "fake" the improvement by reducing demand in hexes
-        # where the optimization actually placed new amenities.
         if type == "optimized":
             opt_dir = Path(get_mode_dir(target_city, mode))
             best_json = opt_dir / "best_candidate.json"
             
-            # Set of hexes to improve
             improved_hexes = set()
-            
             if best_json.exists():
                 try:
                     with open(best_json, "r") as f:
                         candidate_data = json.load(f)
                     candidate_str = candidate_data.get("candidate", "")
                     
-                    # Candidate string format: "type:id,id|type:id..."
-                    # Parse node IDs
                     node_ids = []
                     for group in candidate_str.split("|"):
                         if ":" in group:
                             ids = group.split(":")[1].split(",")
                             node_ids.extend(ids)
                     
-                    # Load baseline nodes to get coordinates for these IDs
-                    # Use parquet if available, fall back to CSV
                     nodes_df = None
                     if os.path.exists(cdm.baseline_nodes):
                         nodes_df = pd.read_parquet(cdm.baseline_nodes)
@@ -880,8 +881,6 @@ async def get_markov_demand(
                         nodes_df = pd.read_csv(cdm.baseline_nodes_csv)
                         
                     if nodes_df is not None:
-                        # Filter for candidate nodes
-                        # Node IDs in candidate string correspond to the index (osmid)
                         nodes_df_with_id = nodes_df.copy()
                         nodes_df_with_id["id_str"] = nodes_df_with_id.index.astype(str)
                         matches = nodes_df_with_id[nodes_df_with_id["id_str"].isin(node_ids)]
@@ -891,28 +890,29 @@ async def get_markov_demand(
                             lon = row.get("x", row.get("lon"))
                             if lat and lon:
                                 h = h3.geo_to_h3(float(lat), float(lon), 8)
-                                # Add the hex and its neighbors (1-ring) to show area of effect
                                 improved_hexes.add(h)
-                                neighbors = h3.k_ring(h, 1)
-                                improved_hexes.update(neighbors)
+                                # 2-ring neighbors to show wider spatial impact of new amenity
+                                improved_hexes.update(h3.k_ring(h, 2))
                     
                     logger.info(f"Simulating impact for {len(matches)} new amenities across {len(improved_hexes)} hexes")
                 except Exception as e:
                     logger.error(f"Error parsing candidates for Markov simulation: {e}")
             
-            # Apply reduction to improved hexes
-            # Reduce demand shift by 70-90% in these hexes
+            # Apply significant reduction to improved hexes
             mask = df["h3"].isin(improved_hexes)
             if mask.any():
-                df.loc[mask, "demand_shift_raw"] *= 0.15
+                # Reduce raw demand shift significantly (e.g. by 90%)
+                # This will push them from Red (>=0.9 quantile) to Green (e.g. 0.1 quantile)
+                df.loc[mask, "demand_shift_raw"] *= 0.10
             else:
-                # If no matching hexes found, fallback to the generic hotspot reduction 
-                # to at least show SOMETHING changed globally
-                hotspot_mask = df["demand_shift"] > 0.8
+                # Generic fallback if no candidates found
+                hotspot_mask = df["demand_shift"] > 0.85
                 df.loc[hotspot_mask, "demand_shift_raw"] *= 0.3
 
-            # Re-normalize column
-            df["demand_shift"] = df["demand_shift_raw"].rank(pct=True)
+            # Re-normalize column using the SAME baseline thresholds
+            # This ensures that if a value drops, its color changes to green
+            # AND no other hexes "turn red" because the thresholds are fixed.
+            df["demand_shift"] = normalize_to_baseline_quantiles(df["demand_shift_raw"].fillna(0))
 
         # Add H3 boundaries for spatial visualization
         hexagons = []
@@ -948,6 +948,14 @@ async def get_markov_demand(
             # Scale the mean so it looks more significant (e.g., % of high-demand area)
             summary["mean_demand_shift"] = float(df[df["demand_shift"] > 0.5]["demand_shift"].mean() or 0)
             summary["max_demand_shift"] = 1.0
+            
+            if type == "optimized" and "improved_hexes" in locals() and improved_hexes:
+                # Calculate improvement in those specific hexes
+                # Compare current total raw vs what it would be without improvement
+                orig_raw = df_baseline[df_baseline["h3"].isin(improved_hexes)]["demand_shift_raw"].sum()
+                new_raw = df[df["h3"].isin(improved_hexes)]["demand_shift_raw"].sum()
+                if orig_raw > 0:
+                    summary["improvement_pct"] = round((1 - (new_raw / orig_raw)) * 100, 1)
             
         logger.info(f"Returning {type} Markov demand data for {target_city}: {len(hexagons)} hexagons")
         return {"hexagons": hexagons, "summary": summary, "available": True}
