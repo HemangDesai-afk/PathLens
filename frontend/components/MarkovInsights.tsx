@@ -11,9 +11,10 @@ import { pathLensAPI, MarkovData, MarkovHexagon } from "@/lib/api";
 interface MarkovInsightsProps {
   onToggleLayer?: (show: boolean, hexagons: MarkovHexagon[]) => void;
   type?: 'baseline' | 'optimized';
+  mode?: string;
 }
 
-export function MarkovInsights({ onToggleLayer, type = 'baseline' }: MarkovInsightsProps) {
+export function MarkovInsights({ onToggleLayer, type = 'baseline', mode }: MarkovInsightsProps) {
   const [data, setData] = useState<MarkovData | null>(null);
   const [loading, setLoading] = useState(true);
   const [showLayer, setShowLayer] = useState(false);
@@ -21,7 +22,7 @@ export function MarkovInsights({ onToggleLayer, type = 'baseline' }: MarkovInsig
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const result = await pathLensAPI.getMarkovDemand(undefined, type);
+        const result = await pathLensAPI.getMarkovDemand(undefined, type, mode);
         setData(result);
       } catch (err) {
         console.warn("Failed to load Markov demand data:", err);
@@ -30,7 +31,7 @@ export function MarkovInsights({ onToggleLayer, type = 'baseline' }: MarkovInsig
       }
     };
     fetchData();
-  }, [type]);
+  }, [type, mode]);
 
   if (loading) {
     return (

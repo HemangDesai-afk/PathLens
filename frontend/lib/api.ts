@@ -259,9 +259,9 @@ export const pathLensAPI = {
     return response.data;
   },
 
-  getMarkovDemand: async (city?: string, type: 'baseline' | 'optimized' = 'baseline'): Promise<MarkovData> => {
+  getMarkovDemand: async (city?: string, type: 'baseline' | 'optimized' = 'baseline', mode?: string): Promise<MarkovData> => {
     const selectedCity = city || (typeof window !== 'undefined' ? sessionStorage.getItem('selectedCity') : null) || 'bangalore';
-    const response = await api.get(`/api/markov-demand?city=${selectedCity}&type=${type}`);
+    const response = await api.get(`/api/markov-demand?city=${selectedCity}&type=${type}${mode ? `&mode=${mode}` : ''}`);
     return response.data;
   },
 };
