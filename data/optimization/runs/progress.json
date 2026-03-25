@@ -3,16 +3,15 @@
   "stage": "finalizing",
   "message": "All requested pipelines completed successfully",
   "percent": 100,
-  "timestamp": "2026-01-19T21:20:15.059388Z",
+  "timestamp": "2026-03-24T14:58:36.304461Z",
   "pipelines": {
-    "data": "completed",
+    "data": "skipped",
     "optimization": "completed"
   },
   "details": {
     "results": {
-      "data": true,
       "optimization": true
     },
-    "summary_file": "/home/shogun/Documents/proj/PathLens/data/logs/run_summary_20260120_025015.json"
+    "summary_file": "D:\\ENGG\\EL\\5th sem\\MAIN_EL\\PathLens\\data\\logs\\run_summary_20260324_202836.json"
   }
 }

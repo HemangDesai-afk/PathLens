@@ -23,6 +23,12 @@ interface MapNode {
   type?: string;
 }
 
+interface MarkovHex {
+  h3: string;
+  coordinates: [number, number][];
+  demand_shift: number;
+}
+
 interface MapSuggestion {
   geometry: {
     coordinates: [number, number];
@@ -44,7 +50,7 @@ interface MapSuggestion {
 interface MapComponentProps {
   nodes?: MapNode[];
   suggestions?: MapSuggestion[];
-  existingPois?: MapSuggestion[]; // Added prop for existing amenities
+  existingPois?: MapSuggestion[]; 
   selectedSuggestionIds?: Set<string>;
   onSuggestionClick?: (id: string) => void;
   center?: [number, number];
@@ -56,6 +62,7 @@ interface MapComponentProps {
   onBoundsDrawn?: (bounds: L.LatLngBounds) => void;
   enableClustering?: boolean;
   maxMarkersBeforeClustering?: number;
+  markovHexagons?: MarkovHex[];
 }
 
 export default function MapComponent({
@@ -64,7 +71,7 @@ export default function MapComponent({
   existingPois = [],
   selectedSuggestionIds = new Set(),
   onSuggestionClick,
-  center = [12.9716, 77.5946], // Bangalore default
+  center = [12.9716, 77.5946],
   zoom = 12,
   className,
   onMapReady,
@@ -73,10 +80,12 @@ export default function MapComponent({
   onBoundsDrawn,
   enableClustering = true,
   maxMarkersBeforeClustering = 500,
+  markovHexagons = [],
 }: MapComponentProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const rectangleRef = useRef<L.Rectangle | null>(null);
   const markersRef = useRef<Map<string, L.CircleMarker>>(new Map());
+  const hexLayersRef = useRef<Map<string, L.Polygon>>(new Map());
   const markerClusterGroupRef = useRef<L.MarkerClusterGroup | null>(null);
   const chunkTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const [mapInstance, setMapInstance] = useState<L.Map | null>(null);
@@ -84,14 +93,12 @@ export default function MapComponent({
   useEffect(() => {
     if (!mapContainerRef.current || mapInstance) return;
 
-    // Initialize map
     const map = L.map(mapContainerRef.current, {
       center,
       zoom,
       zoomControl: true,
     });
 
-    // Add OpenStreetMap tile layer
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       maxZoom: 19,
@@ -109,16 +116,12 @@ export default function MapComponent({
     };
   }, []);
 
-  // Update markers when nodes or suggestions change - with clustering support
   useEffect(() => {
     if (!mapInstance) return;
 
     const map = mapInstance;
     const shouldCluster = enableClustering && nodes.length > maxMarkersBeforeClustering;
 
-    console.log(`[MapComponent] Processing ${nodes.length} nodes. Clustering: ${shouldCluster}`);
-
-    // Clear previous markers/clusters
     const currentMarkers = markersRef.current;
     currentMarkers.forEach(marker => map.removeLayer(marker));
     currentMarkers.clear();
@@ -129,7 +132,6 @@ export default function MapComponent({
       markerClusterGroupRef.current = null;
     }
 
-    // Initialize cluster group if needed
     if (shouldCluster) {
       markerClusterGroupRef.current = L.markerClusterGroup({
         maxClusterRadius: 50,
@@ -148,30 +150,18 @@ export default function MapComponent({
             iconSize: L.point(40, 40)
           });
         },
-        chunkedLoading: true, // Enable chunked loading for performance
-        chunkInterval: 200, // Process for 200ms
-        chunkDelay: 50, // Wait 50ms between chunks
+        chunkedLoading: true,
+        chunkInterval: 200,
+        chunkDelay: 50,
       });
       map.addLayer(markerClusterGroupRef.current);
     }
 
-    // Process Nodes
     const markers: L.CircleMarker[] = [];
     nodes.forEach((node) => {
       if (!node.y || !node.x) return;
 
-      const id = `node-${node.osmid}`;
       const color = getNodeColor(node.score);
-      const popupContent = `
-        <div class="text-xs">
-          <strong>Node ID:</strong> ${node.osmid}<br/>
-          ${node.score !== undefined ? `<strong>Score:</strong> ${node.score.toFixed(1)}/100<br/>` : ''}
-          ${node.type ? `<strong>Type:</strong> ${node.type}<br/>` : ''}
-          <strong>Lat:</strong> ${node.y.toFixed(6)}<br/>
-          <strong>Lng:</strong> ${node.x.toFixed(6)}
-        </div>
-      `;
-
       const marker = L.circleMarker([node.y, node.x], {
         radius: shouldCluster ? 4 : 5,
         fillColor: color,
@@ -181,273 +171,157 @@ export default function MapComponent({
         fillOpacity: 0.6,
       });
 
-      marker.bindPopup(popupContent);
+      marker.bindPopup(`Node ID: ${node.osmid}<br/>Score: ${node.score?.toFixed(1) || 'N/A'}`);
       markers.push(marker);
-      currentMarkers.set(id, marker);
+      currentMarkers.set(`node-${node.osmid}`, marker);
     });
 
-    // Add markers to cluster group or map
     if (shouldCluster && markerClusterGroupRef.current) {
       markerClusterGroupRef.current.addLayers(markers);
     } else {
       markers.forEach(marker => marker.addTo(map));
     }
 
-    // Process Existing POIs (Blue)
-    // Process Existing POIs (Blue) - with Manual Chunking
-    console.log(`[MapComponent] Processing ${existingPois.length} existing POIs`);
-
-    // Clear any pending timeouts from previous effect runs
     if (chunkTimeoutRef.current) {
       clearTimeout(chunkTimeoutRef.current);
-      chunkTimeoutRef.current = null;
     }
 
-    // Chunked loading configuration
     const CHUNK_SIZE = 500;
-    const CHUNK_DELAY = 50;
-
     const processPoiChunk = (startIndex: number) => {
-      // Check if map or component unmounted/changed
-      if (!mapInstance || mapInstance !== map || markersRef.current !== currentMarkers) return;
-
+      if (!mapInstance || mapInstance !== map) return;
       const endIndex = Math.min(startIndex + CHUNK_SIZE, existingPois.length);
       const chunk = existingPois.slice(startIndex, endIndex);
 
       chunk.forEach((poi) => {
-        if (!poi.geometry || !poi.geometry.coordinates) return;
-
-        // Use coordinates as [lng, lat] for GeoJSON
-        const coordinates = poi.geometry.coordinates;
-        const lng = coordinates[0];
-        const lat = coordinates[1];
-
-        if (!lat || !lng) return;
-
-        const poiId = poi.properties.id || poi.properties.osmid || 'unknown';
-        const poiType = poi.properties.amenity_type || poi.properties.amenity || 'unknown';
-        const id = `exist-${poiId}`;
-
-        const tooltipContent = `
-          <div class="text-xs">
-            <strong>Existing Amenity</strong><br/>
-            <strong>Type:</strong> ${poiType}<br/>
-            <strong>ID:</strong> ${poiId}
-          </div>
-        `;
-
+        if (!poi.geometry?.coordinates) return;
+        const [lng, lat] = poi.geometry.coordinates;
+        const id = `exist-${poi.properties.id || poi.properties.osmid}`;
+        
         const marker = L.circleMarker([lat, lng], {
           radius: 6,
-          fillColor: '#3b82f6', // Blue for existing
+          fillColor: '#3b82f6',
           color: '#fff',
           weight: 1.5,
           opacity: 0.9,
           fillOpacity: 0.7,
         });
 
-        marker.bindTooltip(tooltipContent, {
-          permanent: false,
-          direction: 'top',
-          offset: [0, -5],
-          className: 'custom-tooltip'
-        });
-
-        // Safety check before adding to map
-        if (map.getPane('markerPane')) {
-          marker.addTo(map);
-          currentMarkers.set(id, marker);
-        }
+        marker.bindTooltip(`Existing: ${poi.properties.amenity_type || poi.properties.amenity}`);
+        marker.addTo(map);
+        currentMarkers.set(id, marker);
       });
 
-      // Schedule next chunk if needed
       if (endIndex < existingPois.length) {
-        chunkTimeoutRef.current = setTimeout(() => processPoiChunk(endIndex), CHUNK_DELAY);
-      } else {
-        console.log(`[MapComponent] Finished rendering ${existingPois.length} POIs`);
+        chunkTimeoutRef.current = setTimeout(() => processPoiChunk(endIndex), 50);
       }
     };
 
-    // Start processing chunks
     if (existingPois.length > 0) {
-      // Use setTimeout to allow initial render/other tasks to clear
       chunkTimeoutRef.current = setTimeout(() => processPoiChunk(0), 0);
     }
 
-    // Process Suggestions (Green) - always unclustered
-    console.log(`[MapComponent] Rendering ${suggestions.length} suggestions`);
     suggestions.forEach((suggestion) => {
-      if (!suggestion.geometry || !suggestion.geometry.coordinates) return;
+      if (!suggestion.geometry?.coordinates) return;
       const [lng, lat] = suggestion.geometry.coordinates;
-      if (!lat || !lng) return;
-      // Support both naming conventions: id/amenity_type (frontend) and osmid/amenity (backend)
       const poiId = suggestion.properties.id || suggestion.properties.osmid || 'unknown';
-      const poiType = suggestion.properties.amenity_type || suggestion.properties.amenity || 'unknown';
       const id = `sugg-${poiId}`;
-      const isSelected = selectedSuggestionIds.has(poiId);
-
-      const tooltipContent = `
-        <div class="text-xs">
-          <strong>New Amenity</strong><br/>
-          <strong>Type:</strong> ${poiType}<br/>
-          <strong>ID:</strong> ${poiId}
-          ${suggestion.properties.description ? `<br/><em>${suggestion.properties.description}</em>` : ''}
-        </div>
-      `;
 
       const marker = L.circleMarker([lat, lng], {
         radius: 8,
-        fillColor: '#10b981', // Green for new
+        fillColor: '#10b981',
         color: '#fff',
         weight: 2,
         opacity: 1,
         fillOpacity: 0.8,
       });
 
-      marker.bindTooltip(tooltipContent, {
-        permanent: false,
-        direction: 'top',
-        offset: [0, -10],
-        className: 'custom-tooltip'
-      });
-
-      if (onSuggestionClick) {
-        marker.on('click', () => {
-          onSuggestionClick(poiId);
-        });
-      }
-
+      marker.bindTooltip(`New: ${suggestion.properties.amenity_type || suggestion.properties.amenity}`);
+      if (onSuggestionClick) marker.on('click', () => onSuggestionClick(poiId));
       marker.addTo(map);
       currentMarkers.set(id, marker);
     });
 
-    // Fit bounds on initial load
-    if (nodes.length > 0 || suggestions.length > 0 || existingPois.length > 0) {
-      // Collect points from all sources
-      const points: L.LatLngTuple[] = [];
-
-      // Sample nodes
-      if (nodes.length > 0) {
-        points.push(...nodes.slice(0, 50).map(n => [n.y, n.x] as L.LatLngTuple));
-      }
-
-      // All existing POIs (Filtered carefully)
-      if (existingPois.length > 0) {
-        const poiPoints = existingPois
-          .filter(p => p.geometry && p.geometry.coordinates && p.geometry.coordinates.length >= 2 && p.geometry.coordinates[0] !== undefined && p.geometry.coordinates[1] !== undefined)
-          .map(p => [p.geometry!.coordinates[1], p.geometry!.coordinates[0]] as L.LatLngTuple);
-        points.push(...poiPoints);
-      }
-
-      // All suggestions
-      if (suggestions.length > 0) {
-        points.push(...suggestions.filter(s => s.geometry && s.geometry.coordinates && s.geometry.coordinates.length >= 2).map(s => [s.geometry!.coordinates[1], s.geometry!.coordinates[0]] as L.LatLngTuple));
-      }
-
-      if (points.length > 0) {
-        try {
-          const bounds = L.latLngBounds(points);
-          if (bounds.isValid()) {
-            map.fitBounds(bounds, { padding: [50, 50], maxZoom: 14 });
-          }
-        } catch (err) {
-          console.warn('Failed to fit bounds:', err);
-        }
-      }
-    }
-
-    // Cleanup function for this effect
     return () => {
-      if (chunkTimeoutRef.current) {
-        clearTimeout(chunkTimeoutRef.current);
-      }
-    }
-
+      if (chunkTimeoutRef.current) clearTimeout(chunkTimeoutRef.current);
+    };
   }, [mapInstance, nodes, suggestions, existingPois, enableClustering, maxMarkersBeforeClustering, selectedSuggestionIds, onSuggestionClick]);
+
+  useEffect(() => {
+    if (!mapInstance) return;
+    const map = mapInstance;
+    
+    hexLayersRef.current.forEach(layer => map.removeLayer(layer));
+    hexLayersRef.current.clear();
+    
+    if (!markovHexagons || markovHexagons.length === 0) return;
+    
+    markovHexagons.forEach(hex => {
+      if (!hex.coordinates?.length) return;
+      const latlngs = hex.coordinates.map(coord => [coord[1], coord[0]] as L.LatLngTuple);
+      const color = getHexColor(hex.demand_shift);
+      
+      const polygon = L.polygon(latlngs, {
+        fillColor: color,
+        fillOpacity: 0.4,
+        color: color,
+        weight: 1,
+        opacity: 0.8,
+        className: 'markov-hex'
+      });
+      
+      polygon.bindPopup(`<b>Markov Zone</b><br/>Shift: ${(hex.demand_shift * 100).toFixed(1)}%`);
+      polygon.addTo(map);
+      hexLayersRef.current.set(hex.h3, polygon);
+    });
+  }, [mapInstance, markovHexagons]);
 
   const startLatLngRef = useRef<L.LatLng | null>(null);
 
   const handleMouseDown = (e: React.MouseEvent) => {
-    const map = mapInstance;
-    if (!map) return;
-
-    const point = L.point(e.nativeEvent.offsetX, e.nativeEvent.offsetY);
-    const latlng = map.containerPointToLatLng(point);
-
+    if (!mapInstance) return;
+    const rect = mapContainerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const point = L.point(e.clientX - rect.left, e.clientY - rect.top);
+    const latlng = mapInstance.containerPointToLatLng(point);
     startLatLngRef.current = latlng;
-
     if (rectangleRef.current) {
-      map.removeLayer(rectangleRef.current);
+      mapInstance.removeLayer(rectangleRef.current);
       rectangleRef.current = null;
     }
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
     if (!startLatLngRef.current || !mapInstance) return;
-
-    const map = mapInstance;
-    const point = L.point(e.nativeEvent.offsetX, e.nativeEvent.offsetY);
-    const latlng = map.containerPointToLatLng(point);
-
-    if (rectangleRef.current) {
-      map.removeLayer(rectangleRef.current);
-    }
-
+    const rect = mapContainerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const point = L.point(e.clientX - rect.left, e.clientY - rect.top);
+    const latlng = mapInstance.containerPointToLatLng(point);
+    if (rectangleRef.current) mapInstance.removeLayer(rectangleRef.current);
     const bounds = L.latLngBounds(startLatLngRef.current, latlng);
-    rectangleRef.current = L.rectangle(bounds, {
-      color: '#23CE6B',
-      weight: 2,
-      fillColor: '#23CE6B',
-      fillOpacity: 0.2,
-      interactive: false,
-    }).addTo(map);
+    rectangleRef.current = L.rectangle(bounds, { color: '#23CE6B', weight: 2, fillOpacity: 0.2 }).addTo(mapInstance);
   };
 
   const handleMouseUp = (e: React.MouseEvent) => {
     if (!startLatLngRef.current || !mapInstance) return;
-
-    const map = mapInstance;
-    const point = L.point(e.nativeEvent.offsetX, e.nativeEvent.offsetY);
-    const latlng = map.containerPointToLatLng(point);
-
-    if (rectangleRef.current) {
-      map.removeLayer(rectangleRef.current);
-    }
-
+    const rect = mapContainerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const point = L.point(e.clientX - rect.left, e.clientY - rect.top);
+    const latlng = mapInstance.containerPointToLatLng(point);
+    if (rectangleRef.current) mapInstance.removeLayer(rectangleRef.current);
     const bounds = L.latLngBounds(startLatLngRef.current, latlng);
-    rectangleRef.current = L.rectangle(bounds, {
-      color: '#23CE6B',
-      weight: 2,
-      fillColor: '#23CE6B',
-      fillOpacity: 0.2,
-      interactive: false,
-    }).addTo(map);
-
-    if (onBoundsDrawn) {
-      onBoundsDrawn(bounds);
-    }
-
+    if (onBoundsDrawn) onBoundsDrawn(bounds);
     startLatLngRef.current = null;
   };
 
-  // Ref for the entire wrapper (for screenshots)
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const onContainerReadyRef = useRef(onContainerReady);
-  onContainerReadyRef.current = onContainerReady;
-
-  // Expose wrapper for screenshot capture when map is ready (runs once when map initializes)
   useEffect(() => {
-    if (mapInstance && wrapperRef.current && onContainerReadyRef.current) {
-      onContainerReadyRef.current(wrapperRef.current);
+    if (mapInstance && wrapperRef.current && onContainerReady) {
+      onContainerReady(wrapperRef.current);
     }
-  }, [mapInstance]); // Only depend on mapInstance
+  }, [mapInstance, onContainerReady]);
 
   return (
     <div ref={wrapperRef} className="relative w-full h-full">
-      <style jsx global>{`
-        .leaflet-marker-transition {
-          transition: stroke-opacity 0.5s ease-in-out, fill-opacity 0.5s ease-in-out, fill 0.5s ease-in-out;
-        }
-      `}</style>
       <div ref={mapContainerRef} className={className} />
       {drawingMode && (
         <div
@@ -463,21 +337,14 @@ export default function MapComponent({
 
 function getNodeColor(score?: number): string {
   if (score === undefined) return '#8fd6ff';
+  const colorScale = ['#ff0000', '#ff4d00', '#ff9900', '#ffcc00', '#ffff00', '#ccff00', '#99ff00', '#66ff00', '#33ff00', '#00ff00'];
+  return colorScale[Math.min(9, Math.floor(score / 10))];
+}
 
-  // 10-level color gradient from red to green
-  const colorScale = [
-    '#ff0000', // 0-10: Critical - Red
-    '#ff4d00', // 10-20: Severe - Red-Orange
-    '#ff9900', // 20-30: Poor - Orange
-    '#ffcc00', // 30-40: Below Average - Yellow-Orange
-    '#ffff00', // 40-50: Average - Yellow
-    '#ccff00', // 50-60: Above Average - Yellow-Green
-    '#99ff00', // 60-70: Good - Light Green
-    '#66ff00', // 70-80: Very Good - Green
-    '#33ff00', // 80-90: Excellent - Bright Green
-    '#00ff00', // 90-100: Exceptional - Pure Green
-  ];
-
-  const index = Math.min(9, Math.floor(score / 10));
-  return colorScale[index];
+function getHexColor(shift: number): string {
+  if (shift > 0.8) return '#ef4444';
+  if (shift > 0.6) return '#f97316';
+  if (shift > 0.4) return '#eab308';
+  if (shift > 0.2) return '#84cc16';
+  return '#22c55e';
 }

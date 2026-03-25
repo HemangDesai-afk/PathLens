@@ -140,6 +140,7 @@ def process_image_batch(image_files, input_dir, output_dir, model_path, gpu_frac
             graph = run_inference(model, sat_img, output_prefix)
 
 
+def main():
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument('--input-dir', type=str, default=None, help='Input directory containing images')

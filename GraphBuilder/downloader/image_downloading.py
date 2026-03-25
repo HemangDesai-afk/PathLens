@@ -2,19 +2,47 @@ import cv2
 import requests
 import numpy as np
 import threading
+import time
+from requests.adapters import HTTPAdapter
+from requests.packages.urllib3.util.retry import Retry
 
 # ---------------------------------------------------------------------
-# Low-level tile download
+# Low-level tile download with Retries
 # ---------------------------------------------------------------------
+
+def get_retry_session(
+    retries=5,
+    backoff_factor=1.0,
+    status_forcelist=(429, 500, 502, 503, 504),
+    session=None,
+):
+    session = session or requests.Session()
+    retry = Retry(
+        total=retries,
+        read=retries,
+        connect=retries,
+        backoff_factor=backoff_factor,
+        status_forcelist=status_forcelist,
+    )
+    adapter = HTTPAdapter(max_retries=retry)
+    session.mount('http://', adapter)
+    session.mount('https://', adapter)
+    return session
 
 def download_tile(url, headers, channels):
-    response = requests.get(url, headers=headers)
-    if response.status_code != 200:
+    try:
+        session = get_retry_session()
+        response = session.get(url, headers=headers, timeout=10)
+        
+        if response.status_code != 200:
+            print(f"  [Warn] Status {response.status_code} for {url}")
+            return None
+
+        arr = np.asarray(bytearray(response.content), dtype=np.uint8)
+        return cv2.imdecode(arr, 1 if channels == 3 else -1)
+    except Exception as e:
+        print(f"  [Error] Failed to download {url}: {e}")
         return None
-
-    arr = np.asarray(bytearray(response.content), dtype=np.uint8)
-    return cv2.imdecode(arr, 1 if channels == 3 else -1)
-
 
 def download_single_tile(x, y, z, url, headers, channels):
     """
@@ -22,6 +50,9 @@ def download_single_tile(x, y, z, url, headers, channels):
     Used for Stage 0 (multi-tile city download).
     """
     tile_url = url.format(x=x, y=y, z=z)
+    # Add a small random delay to avoid hitting rate limits exactly periodically
+    import random
+    time.sleep(random.uniform(0.05, 0.2))
     return download_tile(tile_url, headers, channels)
 
 # ---------------------------------------------------------------------

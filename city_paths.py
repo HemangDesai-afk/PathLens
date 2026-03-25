@@ -218,6 +218,16 @@ class CityDataManager:
         """Baseline POIs (Parquet format, for fast loading)."""
         return self.baseline_dir / "pois.parquet"
     
+    @property
+    def baseline_markov_demand(self) -> Path:
+        """Markov hex-level demand scores (CSV)."""
+        return self.baseline_dir / "markov_hex_demand.csv"
+    
+    @property
+    def baseline_markov_summary(self) -> Path:
+        """Markov model summary stats (JSON)."""
+        return self.baseline_dir / "markov_summary.json"
+    
     # ========================================
     # Optimized Data Paths
     # ========================================

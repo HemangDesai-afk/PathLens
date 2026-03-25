@@ -13,6 +13,7 @@ import { ArrowRight, TrendingUp, Users, MapPin, Activity } from "lucide-react";
 import { motion } from "framer-motion";
 import { MetricsCard } from "@/components/MetricsCard";
 import { NodeDistribution } from "@/components/NodeDistribution";
+import { MarkovInsights } from "@/components/MarkovInsights";
 
 export default function BaselinePage() {
   const router = useRouter();
@@ -224,6 +225,17 @@ export default function BaselinePage() {
           <div className="flex-1 overflow-y-auto p-6 space-y-6">
             {/* Network & Accessibility Metrics */}
             {!demoMode && <MetricsCard type="baseline" />}
+
+            {/* Markov Mobility Insights */}
+            {!demoMode && (
+              <MarkovInsights 
+                type="baseline"
+                onToggleLayer={(show, hexagons) => {
+                  const setMarkovHexagons = usePathLensStore.getState().setMarkovHexagons;
+                  setMarkovHexagons(show ? hexagons : []);
+                }} 
+              />
+            )}
 
             {/* Distribution & Critical Nodes */}
             {!demoMode && (

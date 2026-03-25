@@ -22,3 +22,16 @@ GraphBuilder/downloader/metadata.json
 # Exclude all data, as requested by user
 data/
 GraphBuilder/data/
+PAPERS/
+changes.md
+DATA_FILE_MAPPING.md
+extract_metrics_table.py
+implementation_plan.md
+OPTIMIZATION_IMPLEMENTATION.md
+Pathlens.docx
+pathlens_report.tex
+r_paper.tex
+r_paper_ieee.tex
+
+# Exclude data_sat directory
+data_sat/

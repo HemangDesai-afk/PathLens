@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { usePathname } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { usePathLensStore } from '@/lib/store';
@@ -34,20 +34,31 @@ export default function AnalysisLayout({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const {
-    baselineNodes,
-    optimizedNodes,
-    suggestions,
-    existingPois,
-    selectedSuggestionIds,
-    selectedCity,
-  } = usePathLensStore();
+  const baselineNodes = usePathLensStore((s) => s.baselineNodes);
+  const optimizedNodes = usePathLensStore((s) => s.optimizedNodes);
+  const suggestions = usePathLensStore((s) => s.suggestions);
+  const existingPois = usePathLensStore((s) => s.existingPois);
+  const selectedSuggestionIds = usePathLensStore((s) => s.selectedSuggestionIds);
+  const selectedCity = usePathLensStore((s) => s.selectedCity);
+  const markovHexagons = usePathLensStore((s) => s.markovHexagons);
 
   const [isMounted, setIsMounted] = useState(false);
   const [mapInstance, setMapInstance] = useState<any>(null);
   const [showNodes, setShowNodes] = useState(true);
   const [showPois, setShowPois] = useState(true);
   const [mapCenter, setMapCenter] = useState<[number, number]>([12.9716, 77.5946]);
+
+  const handleMapReady = useCallback((map: any) => {
+    setMapInstance(map);
+  }, []);
+
+  const handleContainerReady = useCallback((container: HTMLDivElement) => {
+    usePathLensStore.getState().setMapContainer(container);
+  }, []);
+
+  const handleSuggestionClick = useCallback((id: string) => {
+    usePathLensStore.getState().toggleSuggestion(id);
+  }, []);
 
   useEffect(() => {
     setIsMounted(true);
@@ -91,17 +102,13 @@ export default function AnalysisLayout({
               existingPois={showPois ? existingPois : []}
               suggestions={displaySuggestions}
               selectedSuggestionIds={selectedSuggestionIds}
-              onSuggestionClick={(id) => {
-                const toggleSuggestion = usePathLensStore.getState().toggleSuggestion;
-                toggleSuggestion(id);
-              }}
+              onSuggestionClick={handleSuggestionClick}
+              markovHexagons={markovHexagons}
               center={mapCenter}
               zoom={13}
               className="w-full h-full"
-              onMapReady={(map) => setMapInstance(map)}
-              onContainerReady={(container) => {
-                usePathLensStore.getState().setMapContainer(container);
-              }}
+              onMapReady={handleMapReady}
+              onContainerReady={handleContainerReady}
             />
           </div>
         )}

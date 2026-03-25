@@ -337,7 +337,35 @@ def default_precompute_effects(context: GAContext) -> Mapping[str, object]:
         logging.info("Precomputing undirected graph for diversity penalty...")
         graph_undir = graph.to_undirected()
     
-    return {"nodes": indexed_nodes, "graph": graph, "graph_undir": graph_undir}
+    # --- Markov demand scores (node → demand_shift) ---
+    markov_scores: Dict[str, float] = {}
+    cdm = context.cdm
+    if cdm is not None:
+        markov_path = Path(str(cdm.baseline_dir)) / "markov_hex_demand.csv"
+        if markov_path.exists():
+            try:
+                import h3 as _h3
+                markov_df = pd.read_csv(markov_path)
+                hex_demand = dict(zip(markov_df["h3"], markov_df["demand_shift"]))
+                # Map each node to its hex's demand score
+                for node_id in indexed_nodes.index:
+                    row = indexed_nodes.loc[node_id]
+                    lat = row.get("lat", row.get("y", 0))
+                    lon = row.get("lon", row.get("x", 0))
+                    try:
+                        if abs(float(lon)) <= 180 and abs(float(lat)) <= 90:
+                            h = _h3.geo_to_h3(float(lat), float(lon), 8)
+                            if h in hex_demand:
+                                markov_scores[str(node_id)] = hex_demand[h]
+                    except Exception:
+                        pass
+                logging.info("Loaded Markov demand scores for %d nodes.", len(markov_scores))
+            except Exception as e:
+                logging.warning("Failed to load Markov scores: %s", e)
+        else:
+            logging.info("No Markov demand file found at %s; skipping demand bonus.", markov_path)
+    
+    return {"nodes": indexed_nodes, "graph": graph, "graph_undir": graph_undir, "markov_scores": markov_scores}
 
 
 def default_evaluate_candidate(candidate: Candidate, effects: Mapping[str, object], context: GAContext) -> Dict[str, object]:
@@ -423,11 +451,20 @@ def default_evaluate_candidate(candidate: Candidate, effects: Mapping[str, objec
                     penalty = (1.0 - ratio) ** 2
                     diversity_penalty += penalty * 2.0
 
-    fitness = total_gain - 0.0005 * travel_penalty - diversity_penalty - proximity_penalty
+    # Markov demand bonus: reward placing amenities at high-flow nodes
+    demand_bonus = 0.0
+    markov_scores = effects.get("markov_scores", {})
+    if markov_scores:
+        for node_ids in candidate.placements.values():
+            for node in node_ids:
+                demand_bonus += markov_scores.get(str(node), 0.0)
+
+    fitness = total_gain + 0.3 * demand_bonus - 0.0005 * travel_penalty - diversity_penalty - proximity_penalty
     fitness = max(fitness, 0.0)
     return {
         "fitness": fitness,
         "distance_gain": total_gain,
+        "demand_bonus": demand_bonus,
         "travel_penalty": travel_penalty,
         "diversity_penalty": diversity_penalty,
         "proximity_penalty": proximity_penalty,

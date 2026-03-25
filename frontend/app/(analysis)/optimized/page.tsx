@@ -11,7 +11,8 @@ import { usePathLensStore, Suggestion } from "@/lib/store";
 import { pathLensAPI } from "@/lib/api";
 import { generateDemoNodes } from "@/lib/demo-data";
 import { MetricsCard } from "@/components/MetricsCard";
-import { NodeDistribution } from "@/components/NodeDistribution";
+import { MarkovInsights } from "@/components/MarkovInsights";
+// import { NodeDistribution } from "@/components/NodeDistribution";
 import {
   ArrowLeft,
   RefreshCw,
@@ -372,12 +373,18 @@ export default function OptimizedPage() {
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
             {!demoMode && <MetricsCard type="optimized" />}
 
-            {/* Distribution & Critical Nodes */}
+            {/* Markov Mobility Insights */}
             {!demoMode && (
-              <>
-                <NodeDistribution nodes={optimizedNodes} />
-              </>
+              <MarkovInsights 
+                type="optimized"
+                onToggleLayer={(show, hexagons) => {
+                  const setMarkovHexagons = usePathLensStore.getState().setMarkovHexagons;
+                  setMarkovHexagons(show ? hexagons : []);
+                }} 
+              />
             )}
+
+            {/* Distribution & Critical Nodes - Removed as per request */}
           </div>
 
           {/* Update Score button removed as requested */}

@@ -45,6 +45,12 @@ export interface Suggestion {
   };
 }
 
+export interface MarkovHex {
+  h3: string;
+  coordinates: [number, number][];
+  demand_shift: number;
+}
+
 interface PathLensState {
   // Location & Config
   location: string;
@@ -69,6 +75,7 @@ interface PathLensState {
   existingPois: Suggestion[]; // Re-using Suggestion type as it fits Feature structure
   suggestions: Suggestion[];
   selectedSuggestionIds: Set<string>;
+  markovHexagons: MarkovHex[];
 
   // Loading states
   isOptimizing: boolean;
@@ -100,6 +107,7 @@ interface PathLensState {
   setSuggestions: (suggestions: Suggestion[]) => void;
   toggleSuggestion: (id: string) => void;
   selectAllSuggestions: () => void;
+  setMarkovHexagons: (hexagons: MarkovHex[]) => void;
   setIsOptimizing: (optimizing: boolean) => void;
   setIsRescoring: (rescoring: boolean) => void;
   setOptimizationProgress: (progress: string) => void;
@@ -113,7 +121,9 @@ interface PathLensState {
 export const usePathLensStore = create<PathLensState>((set) => ({
   // Initial state
   location: '',
-  selectedCity: typeof window !== 'undefined' ? sessionStorage.getItem('selectedCity') || 'bengaluru' : 'bengaluru',
+  selectedCity: typeof window !== 'undefined' 
+    ? (sessionStorage.getItem('selectedCity') === 'bengaluru' ? 'bangalore' : sessionStorage.getItem('selectedCity') || 'bangalore') 
+    : 'bangalore',
   customBounds: null,
   budget: 50000000,
   maxAmenities: 10,
@@ -126,6 +136,7 @@ export const usePathLensStore = create<PathLensState>((set) => ({
   existingPois: [],
   suggestions: [],
   selectedSuggestionIds: new Set(),
+  markovHexagons: [],
   isOptimizing: false,
   isRescoring: false,
   optimizationProgress: '',
@@ -165,6 +176,7 @@ export const usePathLensStore = create<PathLensState>((set) => ({
       }
       return { selectedSuggestionIds: newSet };
     }),
+  setMarkovHexagons: (markovHexagons) => set({ markovHexagons }),
   selectAllSuggestions: () =>
     set((state) => {
       const allIds = new Set(
@@ -189,6 +201,7 @@ export const usePathLensStore = create<PathLensState>((set) => ({
       existingPois: [],
       suggestions: [],
       selectedSuggestionIds: new Set(),
+      markovHexagons: [],
       isOptimizing: false,
       isRescoring: false,
       optimizationProgress: '',

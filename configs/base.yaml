@@ -77,7 +77,7 @@ walking_speed_kmph: 4.8
 # Genetic Algorithm and Optimization Pipeline Parameters
 optimization:
   ga_population: 100
-  ga_generations: 50
+  ga_generations: 5
   ga_workers: null
   ga_random_seed: 42
   ga_local_search_budget: 10
@@ -92,6 +92,14 @@ optimization:
   baseline_prefix: "baseline"
   optimized_prefix: "optimized"
   skip_ga: false
+
+# Markov Mobility Model Parameters
+markov_model:
+  damping: 0.05                  # Teleportation probability (0.01-0.15 typical)
+  self_loop_weight: 2.0          # Self-loop scaling factor
+  max_iter: 500                  # Max power iteration steps
+  tolerance: 1.0e-10             # Convergence threshold
+  h3_resolution: 8               # H3 hex resolution for aggregation
 
 # Data Pipeline Parameters
 data:

@@ -64,6 +64,39 @@ export interface OptimizationStatus {
   details?: Record<string, unknown>;
   error?: string;
 }
+  
+import { MarkovHex as StoreMarkovHex } from './store';
+
+export type MarkovHexagon = StoreMarkovHex & {
+  stationary_prob: number;
+  accessibility: number;
+  demand_shift_raw: number;
+};
+
+export interface MarkovSummary {
+  converged: boolean;
+  iterations: number;
+  n_hexagons: number;
+  damping: number;
+  self_loop_weight: number;
+  entropy: number;
+  mean_stationary_prob: number;
+  max_stationary_prob: number;
+  mean_demand_shift: number;
+  max_demand_shift: number;
+  std_demand_shift: number;
+  top_demand_hexes: Array<{
+    h3: string;
+    stationary_prob: number;
+    demand_shift: number;
+  }>;
+}
+
+export interface MarkovData {
+  hexagons: MarkovHexagon[];
+  summary: MarkovSummary;
+  available: boolean;
+}
 
 export const pathLensAPI = {
   optimize: async (data: OptimizeRequest) => {
@@ -78,7 +111,7 @@ export const pathLensAPI = {
     }
 
     // Auto-include city from sessionStorage if not provided
-    const city = params.city || (typeof window !== 'undefined' ? sessionStorage.getItem('selectedCity') : null) || 'bengaluru';
+    const city = params.city || (typeof window !== 'undefined' ? sessionStorage.getItem('selectedCity') : null) || 'bangalore';
     // Default optimization mode depends on city data availability
     // Bangalore: ga_milp_pnmlr (has +0.8 delta)
     // Navi Mumbai / Mumbai: ga_only (verified working)
@@ -102,7 +135,7 @@ export const pathLensAPI = {
 
   getSuggestions: async (city?: string, mode?: string): Promise<{ type: string; features: Suggestion[] }> => {
     // Use provided city, or check sessionStorage, or fall back to default
-    const selectedCity = city || (typeof window !== 'undefined' ? sessionStorage.getItem('selectedCity') : null) || 'bengaluru';
+    const selectedCity = city || (typeof window !== 'undefined' ? sessionStorage.getItem('selectedCity') : null) || 'bangalore';
 
     // Default mode based on city
     let defaultMode = 'ga_milp_pnmlr';
@@ -117,7 +150,7 @@ export const pathLensAPI = {
 
   getMetricsSummary: async (type: 'baseline' | 'optimized', city?: string, mode?: string) => {
     // Use provided city, or check sessionStorage, or fall back to default
-    const selectedCity = city || (typeof window !== 'undefined' ? sessionStorage.getItem('selectedCity') : null) || 'bengaluru';
+    const selectedCity = city || (typeof window !== 'undefined' ? sessionStorage.getItem('selectedCity') : null) || 'bangalore';
 
     // Default optimization mode depends on city data availability
     let defaultMode = 'ga_milp_pnmlr';
@@ -143,14 +176,14 @@ export const pathLensAPI = {
   },
 
   getPois: async (city?: string) => {
-    const selectedCity = city || (typeof window !== 'undefined' ? sessionStorage.getItem('selectedCity') : null) || 'bengaluru';
+    const selectedCity = city || (typeof window !== 'undefined' ? sessionStorage.getItem('selectedCity') : null) || 'bangalore';
     const response = await api.get(`/api/pois?city=${selectedCity}`);
     return response.data;
   },
 
   getOptimizationResults: async (city?: string, mode?: string) => {
     // Use provided city, or check sessionStorage, or fall back to bangalore
-    const selectedCity = city || (typeof window !== 'undefined' ? sessionStorage.getItem('selectedCity') : null) || 'bengaluru';
+    const selectedCity = city || (typeof window !== 'undefined' ? sessionStorage.getItem('selectedCity') : null) || 'bangalore';
 
     // Default mode based on city
     let defaultMode = 'ga_milp_pnmlr';
@@ -165,7 +198,7 @@ export const pathLensAPI = {
 
   getOptimizationPois: async (city?: string, mode?: string) => {
     // Use provided city, or check sessionStorage, or fall back to bangalore
-    const selectedCity = city || (typeof window !== 'undefined' ? sessionStorage.getItem('selectedCity') : null) || 'bengaluru';
+    const selectedCity = city || (typeof window !== 'undefined' ? sessionStorage.getItem('selectedCity') : null) || 'bangalore';
 
     // Default mode based on city
     let defaultMode = 'ga_milp_pnmlr';
@@ -201,28 +234,34 @@ export const pathLensAPI = {
   },
 
   // Multi-mode optimization endpoints
-  getModes: async (city: string = 'bengaluru') => {
+  getModes: async (city: string = 'bangalore') => {
     const response = await api.get(`/api/modes?city=${city}`);
     return response.data;
   },
 
-  getModeNodes: async (mode: string, city: string = 'bengaluru', limit: number = 5000) => {
+  getModeNodes: async (mode: string, city: string = 'bangalore', limit: number = 5000) => {
     const response = await api.get(`/api/modes/${mode}/nodes?city=${city}&limit=${limit}`);
     return response.data;
   },
 
-  getModeMetrics: async (mode: string, city: string = 'bengaluru') => {
+  getModeMetrics: async (mode: string, city: string = 'bangalore') => {
     const response = await api.get(`/api/modes/${mode}/metrics?city=${city}`);
     return response.data;
   },
 
-  getModePois: async (mode: string, city: string = 'bengaluru') => {
+  getModePois: async (mode: string, city: string = 'bangalore') => {
     const response = await api.get(`/api/modes/${mode}/pois?city=${city}`);
     return response.data;
   },
 
-  getModesComparison: async (city: string = 'bengaluru') => {
+  getModesComparison: async (city: string = 'bangalore') => {
     const response = await api.get(`/api/modes/comparison?city=${city}`);
+    return response.data;
+  },
+
+  getMarkovDemand: async (city?: string, type: 'baseline' | 'optimized' = 'baseline'): Promise<MarkovData> => {
+    const selectedCity = city || (typeof window !== 'undefined' ? sessionStorage.getItem('selectedCity') : null) || 'bangalore';
+    const response = await api.get(`/api/markov-demand?city=${selectedCity}&type=${type}`);
     return response.data;
   },
 };
